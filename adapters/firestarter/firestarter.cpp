@@ -26,7 +26,11 @@ extern "C" {
 #include "../../socket/socket.h"
 #include "rows.h"
 
-/* The wire value of the flag. A firmware without the flag ignores the bit. */
+/* The wire value of the flag. A firmware whose CF_FLAGS_MASK does not have
+   0x1000 refuses a frame with this bit (MSG_ERR_BAD_COMMAND, reason FLAGS), so
+   the flag needs a firmware that defines it. This adapter calls the handlers
+   directly and does not run the frame decoder, so it does not show that
+   refusal. */
 #ifndef FLAG_MARGIN_MODE
 #define FLAG_MARGIN_MODE 0x1000
 #endif
