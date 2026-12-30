@@ -54,18 +54,25 @@ std::string RurpBoard::limit(const std::string& rule) const {
         return "socket pin 1 of the shield cannot be at VCC while A9 has a high voltage";
     }
     /* Only /CE (socket pin 22) and /OE (socket pin 24) are direct pins. /PGM
-     * is a bit of a 74HC573 latch, and the latches and the data pins of the
-     * part are on one data bus (henols/firestarter_fw
-     * document/rurp_schematics_rev1.pdf and document/rurp_ctrl_reg_rev2.png).
-     * A /PGM edge while /CE is low puts
-     * the latch byte on the data pins. A pulse that must begin on /PGM
-     * therefore cannot keep tDS and tDH. This is true on every revision. The
-     * chip gives other keys to a pulse that can begin on /CE (tCES_overlap)
-     * and to an erase pulse with the data pins at X (tCES_pins_any). A
-     * firmware can begin those on /PGM, so they are not limits. */
+     * is a Q output of a 74HC573 latch: U3 (socket pin 29, bus line 14) or U4
+     * (socket pin 31, bus line 22). To change /PGM, the firmware drives the
+     * new latch byte on D0..D7 and strobes the latch. The address or the
+     * control state sets that byte, not the program data. D0..D7 are also
+     * the data pins of the part: one net joins the Arduino pin, the D inputs
+     * of U2, U3 and U4, and the socket pin (U5 pins 13 to 21). The latch
+     * outputs do not drive the data pins. Thus each /PGM edge while /CE is low
+     * changes the data pins, and a pulse that must begin or end on /PGM
+     * cannot keep tDS and tDH. The schematics of each profile show the net:
+     * henols/firestarter_fw document/rurp_schematics_rev1.pdf (Rev 0/1),
+     * Memory_Datasheets/07/RURP_Rev2.1.kicad_sch (Rev 2.0/2.1) and
+     * Memory_Datasheets/07/RURP_Rev2.3.kicad_sch (Rev 2.2/2.3). The chip
+     * gives other keys to a pulse that can begin on /CE (tCES_overlap) and to
+     * an erase pulse with the data pins at X (tCES_pins_any). A firmware can
+     * begin those on /PGM, so they are not limits. */
     if (rule == "tCES") {
-        return "/PGM is a latch bit: a /PGM edge while /CE is low puts the latch byte on the data pins, "
-               "so no pulse can begin on /PGM and keep tDS and tDH";
+        return "/PGM is a latch output: to change it, the firmware drives the latch byte on D0..D7, "
+               "which are also the data pins of the part, so no pulse can begin or end on /PGM "
+               "with /CE low and keep tDS and tDH";
     }
     return "";
 }

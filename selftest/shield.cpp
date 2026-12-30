@@ -214,7 +214,8 @@ void test_shield_limit(void) {
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_0_1).limit("id_vpp").c_str());
 }
 
-/* Each revision: a pulse that must begin on /PGM is a limit (tCES). tDS and
+/* Each profile: the schematic puts D0..D7 of the latches and of the part on
+ * one net, so a pulse that must begin on /PGM is a limit (tCES). tDS and
  * tDH stay failures. A pulse that can begin on /CE (pgm_overlap) and an erase
  * pulse with the data pins at X (erase_pins_any) are not limits: a firmware can
  * begin them on /PGM. */

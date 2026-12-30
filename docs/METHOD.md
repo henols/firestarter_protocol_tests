@@ -64,11 +64,19 @@ can give the right one (`Board::limit()`). There are two such cases now:
 
 - On Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has
   the high voltage for the identifier (`id_vpp`).
-- On every revision, /PGM is a latch bit, and the latches share the data bus
-  with the part. A /PGM edge while /CE is low puts the latch byte on the data
-  pins. A pulse that must begin on /PGM therefore cannot keep tDS and tDH, so
-  `tCES` is a limit. `tDS` and `tDH` stay failures. The limit does not cover
-  two pulse kinds, because a firmware can begin them on /PGM:
+- On every revision, /PGM is a Q output of a 74HC573 latch (U3 or U4). To
+  change /PGM, the firmware drives the new latch byte on D0..D7 and strobes
+  the latch. D0..D7 are also the data pins of the part. The latch outputs do
+  not drive the data pins. Thus each /PGM edge while /CE is low changes the
+  data pins. A pulse that must begin on /PGM (/CE low tCES before /PGM
+  falls) or end on /PGM (/CE rises after /PGM) cannot keep tDS and tDH. Both
+  checks have the key `tCES`, and `tCES` is a limit. `tDS` and `tDH` stay
+  failures. The schematic of each profile shows the shared net:
+  `document/rurp_schematics_rev1.pdf` of henols/firestarter_fw (Rev 0/1),
+  `datasheets/Memory_Datasheets/07/RURP_Rev2.1.kicad_sch` (Rev 2.0/2.1) and
+  `datasheets/Memory_Datasheets/07/RURP_Rev2.3.kicad_sch` (Rev 2.2/2.3).
+  The limit does not cover two pulse kinds, because a firmware can begin them
+  on /PGM:
   - a pulse of an overlap part, which can also begin on /CE
     (`pgm_overlap`, key `tCES_overlap`);
   - an erase pulse with the address and data pins at X
