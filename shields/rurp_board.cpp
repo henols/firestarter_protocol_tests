@@ -65,10 +65,16 @@ std::string RurpBoard::limit(const std::string& rule) const {
      * cannot keep tDS and tDH. The schematics of each profile show the net:
      * henols/firestarter_fw document/rurp_schematics_rev1.pdf (Rev 0/1),
      * Memory_Datasheets/07/RURP_Rev2.1.kicad_sch (Rev 2.0/2.1) and
-     * Memory_Datasheets/07/RURP_Rev2.3.kicad_sch (Rev 2.2/2.3). The chip
-     * gives other keys to a pulse that can begin on /CE (tCES_overlap) and to
-     * an erase pulse with the data pins at X (tCES_pins_any). A firmware can
-     * begin those on /PGM, so they are not limits. */
+     * Memory_Datasheets/07/RURP_Rev2.3.kicad_sch (Rev 2.2/2.3). Only the
+     * Rev 2.x netlists show U3 Q6 on socket pin 29. The Rev 0/1 schematic does
+     * not show that link, so the U3 route on Rev 0/1 is inferred. The chip
+     * gives other keys to two pulse kinds, and they are not limits:
+     * - tCES_overlap: a pulse of an overlap part. A firmware can begin it on
+     *   /CE, with /PGM already low before /CE falls. Then /PGM does not change
+     *   while /CE is low, and the latch byte does not touch the data pins.
+     * - tCES_pins_any: an erase pulse with the address and data pins at X. The
+     *   data pins are don't-care in that row, so the chip does not check tDS,
+     *   and a firmware can begin the pulse on /PGM. */
     if (rule == "tCES") {
         return "/PGM is a latch output: to change it, the firmware drives the latch byte on D0..D7, "
                "which are also the data pins of the part, so no pulse can begin or end on /PGM "

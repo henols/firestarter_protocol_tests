@@ -75,12 +75,16 @@ can give the right one (`Board::limit()`). There are two such cases now:
   `document/rurp_schematics_rev1.pdf` of henols/firestarter_fw (Rev 0/1),
   `datasheets/Memory_Datasheets/07/RURP_Rev2.1.kicad_sch` (Rev 2.0/2.1) and
   `datasheets/Memory_Datasheets/07/RURP_Rev2.3.kicad_sch` (Rev 2.2/2.3).
-  The limit does not cover two pulse kinds, because a firmware can begin them
-  on /PGM:
-  - a pulse of an overlap part, which can also begin on /CE
-    (`pgm_overlap`, key `tCES_overlap`);
-  - an erase pulse with the address and data pins at X
-    (`erase_pins_any`, key `tCES_pins_any`).
+  Only the Rev 2.x netlists show U3 Q6 on socket pin 29. The Rev 0/1
+  schematic does not show that link, so the U3 route on Rev 0/1 is inferred.
+  The limit does not cover two pulse kinds:
+  - a pulse of an overlap part (`pgm_overlap`, key `tCES_overlap`). A
+    firmware can begin it on /CE, with /PGM already low before /CE falls.
+    Then /PGM does not change while /CE is low, and the latch byte does not
+    touch the data pins;
+  - an erase pulse with the address and data pins at X (`erase_pins_any`,
+    key `tCES_pins_any`). The data pins are don't-care in that row, so the
+    chip does not check tDS, and a firmware can begin the pulse on /PGM.
 
 A test that breaks only such rules is LIMITED.
 

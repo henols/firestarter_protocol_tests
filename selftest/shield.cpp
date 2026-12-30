@@ -216,9 +216,10 @@ void test_shield_limit(void) {
 
 /* Each profile: the schematic puts D0..D7 of the latches and of the part on
  * one net, so a pulse that must begin on /PGM is a limit (tCES). tDS and
- * tDH stay failures. A pulse that can begin on /CE (pgm_overlap) and an erase
- * pulse with the data pins at X (erase_pins_any) are not limits: a firmware can
- * begin them on /PGM. */
+ * tDH stay failures. Two pulse kinds are not limits. A pulse of an overlap
+ * part (pgm_overlap) can begin on /CE, with /PGM already low, so /PGM does
+ * not change while /CE is low. An erase pulse with the data pins at X
+ * (erase_pins_any) has no tDS check, so it can begin on /PGM. */
 void test_shield_tces_limit(void) {
     EpromSpec overlap = m27c1001();
     overlap.pgm_overlap = true;
