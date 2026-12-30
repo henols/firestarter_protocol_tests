@@ -7,6 +7,7 @@
 #include "../chips/eprom27_parts.h"
 #include "../harness/patterns.h"
 #include "../shields/rurp_board.h"
+#include "../socket/pin_driver.h"
 #include "selftest.h"
 #include "spy.h"
 
@@ -213,6 +214,57 @@ void test_shield_limit(void) {
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_0_1).limit("id_vpp").c_str());
 }
 
+/* Each profile: the schematic puts D0..D7 of the latches and of the part on
+ * one net, so a pulse that must begin on /PGM is a limit (tCES). tDS and
+ * tDH stay failures. Two pulse kinds are not limits. A pulse of an overlap
+ * part (pgm_overlap) can begin on /CE, with /PGM already low, so /PGM does
+ * not change while /CE is low. An erase pulse with the data pins at X
+ * (erase_pins_any) has no tDS check, so it can begin on /PGM. */
+void test_shield_tces_limit(void) {
+    EpromSpec overlap = m27c1001();
+    overlap.pgm_overlap = true;
+    Eprom27 o(overlap);
+    PinDriver od(o, false);
+    od.vpp(HIGH_VOLTAGE);
+    od.wait(2);
+    od.ce(true);
+    od.wait(1); /* tCES is 2 us */
+    od.pgm(true);
+    od.wait(100);
+    od.pgm(false);
+    od.ce(false);
+
+    EpromSpec any = w27c020();
+    any.erase_pins_any = true;
+    Eprom27 e(any);
+    PinDriver ed(e, false);
+    ed.vpp(HIGH_VOLTAGE);
+    ed.a9(HIGH_VOLTAGE);
+    ed.wait(2);
+    ed.pgm(true);
+    ed.wait(2);
+    ed.ce(true); /* the erase pulse begins on /CE */
+    ed.wait(100000);
+    ed.ce(false);
+    ed.pgm(false);
+
+    TEST_ASSERT_TRUE(o.has("tCES_overlap"));
+    TEST_ASSERT_TRUE(e.has("tCES_pins_any"));
+    for (int r = 0; r < kShieldCount; r++) {
+        RurpBoard& b = shield(static_cast<Shield>(r));
+        connect(b, 28, 1);
+        TEST_ASSERT_NOT_EQUAL(0, b.limit("tCES").size());
+        TEST_ASSERT_EQUAL_STRING("", b.limit("tDS").c_str());
+        TEST_ASSERT_EQUAL_STRING("", b.limit("tDH").c_str());
+        for (const Violation& v : o.violations) {
+            TEST_ASSERT_EQUAL_STRING_MESSAGE("", b.limit(v.key).c_str(), v.key.c_str());
+        }
+        for (const Violation& v : e.violations) {
+            TEST_ASSERT_EQUAL_STRING_MESSAGE("", b.limit(v.key).c_str(), v.key.c_str());
+        }
+    }
+}
+
 /* The shield and the socket together: a part gets its address and VCC. */
 void test_shield_drives_a_part(void) {
     Spy chip;
@@ -241,6 +293,7 @@ void run_shield_tests(void) {
     RUN_TEST(test_shield_vcc);
     RUN_TEST(test_shield_measured_voltage);
     RUN_TEST(test_shield_limit);
+    RUN_TEST(test_shield_tces_limit);
     RUN_TEST(test_shield_drives_a_part);
     RUN_TEST(test_shield_fed_pins_are_high_at_the_part);
     RUN_TEST(test_address_pattern_shows_swapped_lines);

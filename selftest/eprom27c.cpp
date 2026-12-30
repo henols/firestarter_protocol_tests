@@ -180,6 +180,34 @@ bool w020_erase(Bench& b, Level verify_vpp) {
     return pass;
 }
 
+/* An erase row with the address and data pins at X (erase_pins_any) gets its
+ * own key for tCES. The RURP shield reports tCES as a limit, and this key must
+ * stay a failure. Here /PGM is low before /CE falls. */
+void test_pins_any_erase_begins_on_ce(void) {
+    EpromSpec s = w27c020();
+    s.erase_pins_any = true;
+    Bench b(s);
+    PinDriver& d = b.d;
+    d.ce(false);
+    d.oe(false);
+    d.pgm(false);
+    d.address(0);
+    d.data(0xFF);
+    d.wait(2);
+    d.vpp(HIGH_VOLTAGE);
+    d.a9(HIGH_VOLTAGE);
+    d.wait(2);
+    d.pgm(true);
+    d.wait(2);
+    d.ce(true);
+    d.wait(100000);
+    d.ce(false);
+    d.wait(2);
+    d.pgm(false);
+    ASSERT_RULE(b.c, "tCES_pins_any", "W27C020.pdf p.2");
+    TEST_ASSERT_FALSE(b.c.has("tCES"));
+}
+
 void test_w27c020_erase(void) {
     Bench b(w27c020());
     std::fill(b.c.mem.begin(), b.c.mem.end(), 0x00);
@@ -314,6 +342,7 @@ void run_eprom27c_tests(void) {
     RUN_TEST(test_m27c801_truth_table);
     RUN_TEST(test_w27c020_truth_table);
     RUN_TEST(test_w27c020_erase);
+    RUN_TEST(test_pins_any_erase_begins_on_ce);
     RUN_TEST(test_w27c020_erase_verify_with_vpp_at_vcc);
     RUN_TEST(test_w27c020_erase_and_program_in_one_command);
     RUN_TEST(test_am27c256_stop_after_a_failed_verify);

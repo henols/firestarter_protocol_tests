@@ -60,9 +60,33 @@ than the time on a real board:
 ## Limits of a shield
 
 A chip reports only which signal is wrong. The board decides if any firmware
-can give the right one (`Board::limit()`). There is one such case now: on
-Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has the
-high voltage for the identifier. A test that breaks only such rules is LIMITED.
+can give the right one (`Board::limit()`). There are two such cases now:
+
+- On Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has
+  the high voltage for the identifier (`id_vpp`).
+- On every revision, /PGM is a Q output of a 74HC573 latch (U3 or U4). To
+  change /PGM, the firmware drives the new latch byte on D0..D7 and strobes
+  the latch. D0..D7 are also the data pins of the part. The latch outputs do
+  not drive the data pins. Thus each /PGM edge while /CE is low changes the
+  data pins. A pulse that must begin on /PGM (/CE low tCES before /PGM
+  falls) or end on /PGM (/CE rises after /PGM) cannot keep tDS and tDH. Both
+  checks have the key `tCES`, and `tCES` is a limit. `tDS` and `tDH` stay
+  failures. The schematic of each profile shows the shared net:
+  `document/rurp_schematics_rev1.pdf` of henols/firestarter_fw (Rev 0/1),
+  `datasheets/Memory_Datasheets/07/RURP_Rev2.1.kicad_sch` (Rev 2.0/2.1) and
+  `datasheets/Memory_Datasheets/07/RURP_Rev2.3.kicad_sch` (Rev 2.2/2.3).
+  Only the Rev 2.x netlists show U3 Q6 on socket pin 29. The Rev 0/1
+  schematic does not show that link, so the U3 route on Rev 0/1 is inferred.
+  The limit does not cover two pulse kinds:
+  - a pulse of an overlap part (`pgm_overlap`, key `tCES_overlap`). A
+    firmware can begin it on /CE, with /PGM already low before /CE falls.
+    Then /PGM does not change while /CE is low, and the latch byte does not
+    touch the data pins;
+  - an erase pulse with the address and data pins at X (`erase_pins_any`,
+    key `tCES_pins_any`). The data pins are don't-care in that row, so the
+    chip does not check tDS, and a firmware can begin the pulse on /PGM.
+
+A test that breaks only such rules is LIMITED.
 
 ## Shields
 
