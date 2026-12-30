@@ -81,8 +81,8 @@
  * real /CE low time is longer too.
  *
  * Faults: a stuck bit (a bit of one byte that always reads 0 or 1), an
- * address line that is open, so two addresses select one cell, and a low
- * battery (battery_low: the TIMEKEEPER BL flag, the M48Z129Y BL pin).
+ * address line that is open, so two addresses select one cell, a cell that
+ * cannot change or that another cell changes (CellFault), and a low battery (battery_low: the TIMEKEEPER BL flag, the M48Z129Y BL pin).
  *
  * The feature matrix is in sram_parts.h.
  */
@@ -200,6 +200,20 @@ public:
     uint8_t stuck_mask = 0;     /* the bits that are stuck */
     uint8_t stuck_value = 0;    /* their value */
     uint32_t open_address_bit = 0; /* fault: this address bit is not decoded */
+    /* The memory fault models of a March test: each is a fault of the bits
+     * `mask` of the byte `victim`. */
+    struct CellFault {
+        enum Kind {
+            NONE,
+            NO_RISE,           /* a bit cannot change from 0 to 1 */
+            NO_FALL,           /* a bit cannot change from 1 to 0 */
+            COUPLING_INVERTS,  /* a rising bit of `aggressor` inverts the bit of the victim */
+            COUPLING_CLEARS,   /* a rising bit of `aggressor` clears the bit of the victim */
+            SHORTED_DATA_PINS, /* the data pins in `mask` are shorted: a 0 wins, at each address */
+        } kind = NONE;
+        uint32_t victim = 0, aggressor = 0;
+        uint8_t mask = 0;
+    } fault;
     bool battery_low = false;   /* fault: the battery is low */
     uint32_t writes = 0;
     /* A volatile part: a copy of the cells when VCC last went off, before
@@ -494,6 +508,28 @@ private:
 
     /* ----------------------------------------------------------- stores */
 
+    /* The write of a byte to a part with a cell fault. */
+    void store_with_fault(uint32_t a, uint8_t v) {
+        const uint8_t old = cells[a];
+        if (fault.kind == CellFault::SHORTED_DATA_PINS && (v & fault.mask) != fault.mask) {
+            v &= (uint8_t)~fault.mask;
+        }
+        if (fault.kind == CellFault::NO_RISE && a == fault.victim) {
+            v &= (uint8_t)(old | ~fault.mask);
+        }
+        if (fault.kind == CellFault::NO_FALL && a == fault.victim) {
+            v |= (uint8_t)(old & fault.mask);
+        }
+        cells[a] = v;
+        if (a == fault.aggressor && (v & ~old & fault.mask)) {
+            if (fault.kind == CellFault::COUPLING_INVERTS) {
+                cells[fault.victim] ^= fault.mask;
+            } else if (fault.kind == CellFault::COUPLING_CLEARS) {
+                cells[fault.victim] &= (uint8_t)~fault.mask;
+            }
+        }
+    }
+
     void store(uint32_t address, uint8_t v, uint64_t t) {
         if (bok_block) {
             bok_block = false; /* M48T02 p.10: the first write is blocked */
@@ -507,6 +543,10 @@ private:
         }
         if (s.clock.regs && a >= s.size - s.clock.regs) {
             clock_write(a, v, t);
+            return;
+        }
+        if (fault.kind != CellFault::NONE) {
+            store_with_fault(a, v);
             return;
         }
         cells[a] = v;

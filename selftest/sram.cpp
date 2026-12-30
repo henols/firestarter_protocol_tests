@@ -59,6 +59,46 @@ struct Bench {
 
 }  // namespace
 
+/* Each fault of a March test changes only the bits that it names. */
+void test_hm6116_cell_faults(void) {
+    typedef Sram::CellFault F;
+    const struct {
+        F fault;
+        uint8_t first, second; /* what the bytes 10h and 20h hold after 00h, FFh, 00h, FFh, 0Fh */
+        uint8_t victim_after_00h;
+    } cases[] = {
+        {{F::NO_RISE, 0x10, 0, 0x01}, 0x0E, 0x0F, 0x00},
+        {{F::NO_FALL, 0x10, 0, 0x80}, 0x8F, 0x0F, 0x80},
+        {{F::SHORTED_DATA_PINS, 0, 0, 0x81}, 0x0E, 0x0E, 0x00},
+    };
+    for (const auto& k : cases) {
+        Bench b(hm6116());
+        b.c.fault = k.fault;
+        for (uint8_t v : {0x00, 0xFF, 0x00, 0xFF, 0x0F}) {
+            b.we_write(0x10, v);
+            b.we_write(0x20, v);
+        }
+        TEST_ASSERT_EQUAL_HEX8(k.first, b.read(0x10));
+        TEST_ASSERT_EQUAL_HEX8(k.second, b.read(0x20));
+        b.we_write(0x10, 0xFF);
+        b.we_write(0x10, 0x00);
+        TEST_ASSERT_EQUAL_HEX8(k.victim_after_00h, b.read(0x10));
+    }
+    for (F::Kind kind : {F::COUPLING_INVERTS, F::COUPLING_CLEARS}) {
+        Bench b(hm6116());
+        b.c.fault = {kind, 0x10, 0x20, 0x01};
+        b.we_write(0x20, 0x00);
+        b.we_write(0x10, 0xFF);
+        b.we_write(0x20, 0x01); /* the bit rises */
+        TEST_ASSERT_EQUAL_HEX8(0xFE, b.read(0x10));
+        b.we_write(0x20, 0x01); /* no change */
+        b.we_write(0x20, 0x00);
+        TEST_ASSERT_EQUAL_HEX8(0xFE, b.read(0x10));
+        b.we_write(0x20, 0x01);
+        TEST_ASSERT_EQUAL_HEX8(kind == F::COUPLING_INVERTS ? 0xFF : 0xFE, b.read(0x10));
+    }
+}
+
 /* ------------------------------------------- the parts of folders 01-40 */
 
 /* The rule fired with the page of the spec, and no other rule did. */
@@ -439,4 +479,5 @@ void run_sram_tests(void) {
     RUN_TEST(test_hm628128d_truth_table);
     RUN_TEST(test_ds1245ab_truth_table);
     RUN_TEST(test_fm1608_truth_table);
+    RUN_TEST(test_hm6116_cell_faults);
 }

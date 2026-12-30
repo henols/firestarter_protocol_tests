@@ -75,8 +75,10 @@ void read(const Part& p) {
 }
 
 /* The RAM test is a March C- of the programmer, not a datasheet algorithm: a
- * good part passes, and a part with a fault that March C- detects fails. */
-const char* const kMarch = "March C- (van de Goor): detects stuck-at and address decoder faults";
+ * good part passes, and a part with a fault that March C- detects fails. The
+ * data backgrounds 00h, 55h, 33h and 0Fh find each short of two data pins. */
+const char* const kMarch =
+    "March C- (van de Goor): detects stuck-at, transition, coupling and address decoder faults";
 
 enum Fault { GOOD, STUCK_BIT, OPEN_ADDRESS_LINE };
 
@@ -97,6 +99,30 @@ void ram_test(const Part& p, Fault fault) {
     check_command(chip, target_of(p.name, spec), OP_RAM_TEST, e);
 }
 
+struct CellFaultCase {
+    const char* name;
+    Sram::CellFault fault;
+};
+
+typedef Sram::CellFault F;
+const CellFaultCase kCellFaults[] = {
+    {"bit_cannot_rise", {F::NO_RISE, 0x000, 0, 0x01}},
+    {"bit_cannot_fall", {F::NO_FALL, 0x400, 0, 0x01}},
+    {"lower_byte_inverts_a_bit", {F::COUPLING_INVERTS, 0x040, 0x030, 0x01}},
+    {"higher_byte_inverts_a_bit", {F::COUPLING_INVERTS, 0x030, 0x040, 0x01}},
+    {"lower_byte_clears_a_bit", {F::COUPLING_CLEARS, 0x060, 0x050, 0x02}},
+    {"higher_byte_clears_a_bit", {F::COUPLING_CLEARS, 0x050, 0x060, 0x02}},
+    {"d0_d1_shorted", {F::SHORTED_DATA_PINS, 0, 0, 0x03}},
+    {"d3_d7_shorted", {F::SHORTED_DATA_PINS, 0, 0, 0x88}},
+};
+
+void ram_test_with(const Part& p, const Sram::CellFault& fault) {
+    const SramSpec spec = with_dip_pins(p.spec());
+    Sram chip(spec);
+    chip.fault = fault;
+    check_command(chip, target_of(p.name, spec), OP_RAM_TEST, Expect().fails().source(kMarch));
+}
+
 }  // namespace
 
 void add_sram_tests() {
@@ -111,6 +137,9 @@ void add_sram_tests() {
             add_test(OP_RAM_TEST, p.name, "stuck_bit", [&p]() { ram_test(p, STUCK_BIT); });
             add_test(OP_RAM_TEST, p.name, "open_address_line",
                      [&p]() { ram_test(p, OPEN_ADDRESS_LINE); });
+            for (const CellFaultCase& c : kCellFaults) {
+                add_test(OP_RAM_TEST, p.name, c.name, [&p, &c]() { ram_test_with(p, c.fault); });
+            }
         } else {
             add(OP_WRITE, "write_then_read", write_then_read);
         }
