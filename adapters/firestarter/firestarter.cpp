@@ -352,7 +352,9 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     h->vpp_mv = row->vpp_mv;
     h->pulse_delay = row->pulse_us;
     h->page_size = row->page_size;
-    h->chip_id = request.chip_id;
+    /* The host sends the ID of the row with each command, and the handlers
+     * check it before a write or an erase. */
+    h->chip_id = request.chip_id ? request.chip_id : row->chip_id;
     h->address = request.start;
     h->response_code = RESPONSE_CODE_OK;
     g_shield->start_command(row->vpp_mv);

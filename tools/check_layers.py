@@ -20,7 +20,7 @@ ALLOWED = {
     "protocols": {"chips", "harness", "socket"},
     "shields": {"socket"},
     "adapters": {"harness", "shields", "socket"},
-    "selftest": {"chips", "shields", "socket"},
+    "selftest": {"chips", "shields", "socket", "harness/patterns.h"},
 }
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.M)
 # The words that show that a file knows more than its layer may know.

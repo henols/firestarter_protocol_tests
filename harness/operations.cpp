@@ -6,17 +6,6 @@
 
 namespace ds {
 
-uint8_t pattern(uint32_t i) {
-    return (uint8_t)(i * 97u + 1u);
-}
-
-uint8_t address_pattern(uint32_t address) {
-    const uint8_t b0 = (uint8_t)address;
-    const uint8_t b1 = (uint8_t)(address >> 8);
-    const uint8_t b2 = (uint8_t)(address >> 16);
-    return (uint8_t)(b0 ^ (uint8_t)((b1 << 1) | (b1 >> 7)) ^ (uint8_t)((b2 << 2) | (b2 >> 6)) ^ 0x5A);
-}
-
 Request next_command(const Target& t, Operation op) {
     Request c;
     c.chip = t.chip;
@@ -30,8 +19,8 @@ Request first_command(Chip& chip, const Target& t, Operation op) {
     return next_command(t, op);
 }
 
-void check(const Chip& chip, const Outcome& out, const Expect& e) {
-    note_messages(out.messages);
+/* The rules and the result of a command. */
+static void judge(Chip& chip, const Outcome& out, const Expect& e) {
     take_violations(chip);
     if (!out.finished) {
         fail("result", e.cite, "the command ends", "the command never ended");
@@ -40,6 +29,11 @@ void check(const Chip& chip, const Outcome& out, const Expect& e) {
     } else if (e.result == RESULT_FAILS && !out.failed) {
         fail("result", e.cite, "the programmer reports an error", "the programmer reported success");
     }
+}
+
+void check(Chip& chip, const Outcome& out, const Expect& e) {
+    note_messages(out.messages);
+    judge(chip, out, e);
 }
 
 Outcome run_checked(Chip& chip, const Target& t, const Request& c, const Expect& e, const std::vector<uint8_t>& data) {
@@ -135,7 +129,8 @@ Outcome check_read(Chip& chip, const Target& t, const std::string& cite, const E
 
 void check_next_read(Chip& chip, const Target& t, const std::string& cite) {
     const Outcome out = programmer().run(next_command(t, OP_READ), {});
-    check(chip, out, Expect().source(cite));
+    /* The report keeps the messages of the command under test. */
+    judge(chip, out, Expect().source(cite));
     const std::vector<uint8_t>& mem = *chip.memory();
     size_t wrong = out.data.size() == mem.size() ? 0 : mem.size();
     for (size_t a = 0; a < mem.size() && out.data.size() == mem.size(); a++) {

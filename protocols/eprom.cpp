@@ -32,13 +32,16 @@ void write_slow_byte(const Part& p) {
     }
 }
 
-/* A byte that never verifies gets the maximum count of pulses, then the
- * write fails. */
+/* A byte that never verifies gets the maximum count of pulses, where the
+ * datasheet gives one, then the write fails. */
 void write_byte_never_programs(const Part& p) {
     Eprom27 chip(p.spec());
     const uint32_t bad = p.start + 5;
     chip.pulses_needed[bad] = 1000;
     check_write(chip, target(p), p.start, 8, Expect().fails().source(p.spec().cite_flow));
+    if (p.spec().max_pulses == kNoPulseLimit) {
+        return; /* the datasheet gives no count */
+    }
     expect_that(chip.pulses[bad] == p.spec().max_pulses, "pulse_limit", p.spec().cite_flow,
                 std::to_string(p.spec().max_pulses) + " pulses, then FAIL",
                 std::to_string(chip.pulses[bad]) + " pulses");

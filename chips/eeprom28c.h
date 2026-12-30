@@ -325,7 +325,7 @@ public:
             seq.clear();
             if (end_us - start_us >= s.t_ewp_us) {
                 pending_erase = true;
-                begin_cycle(end_us);
+                begin_cycle(end_us, end_us);
             } else {
                 rule(end_us, "erase_pulse",
                      "%s: /WE pulse of %llu us after the chip erase code; tEWP min is %llu us: no erase [%s]", s.part,
@@ -399,7 +399,7 @@ public:
         if (!commands) {
             load_data(c, end_us);
             if (s.byte_write) {
-                begin_cycle(s.wc_from_fall ? start_us : end_us);
+                begin_cycle(end_us, s.wc_from_fall ? start_us : end_us);
             }
             return;
         }
@@ -429,7 +429,7 @@ public:
                     return;
                 }
                 pending_erase = true;
-                begin_cycle(end_us);
+                begin_cycle(end_us, end_us);
                 return;
             default:
                 /* Not a command: the bytes in seq are data. */
@@ -702,7 +702,7 @@ private:
                 seq.clear();
                 buffer.clear();
             } else if (t >= ref + s.t_blc_us) {
-                begin_cycle(ref + s.t_blc_us);
+                begin_cycle(ref + s.t_blc_us, last_strobe_end); /* tWC: AT28C256.pdf p.15 6.9 */
             }
         }
         if (phase == CYCLE && !cycle_never_ends && t >= cycle_end) {
@@ -710,7 +710,8 @@ private:
         }
     }
 
-    void begin_cycle(uint64_t t) {
+    /* The cycle starts at t. Its length counts from the time `from`. */
+    void begin_cycle(uint64_t t, uint64_t from) {
         const Cycle* first = !buffer.empty() ? &buffer.front() : (!seq.empty() ? &seq.front() : nullptr);
         const bool refused = first ? !may_store(*first) : s.has_sdp && sdp_enabled.any() && !unlocked;
         if (s.page_leave_aborts && pwa) {
@@ -774,8 +775,7 @@ private:
         pending_enable = pending_disable = pending_erase = false;
         seq.clear();
         buffer.clear();
-        /* tWC runs from the last /WE rise (AT28C256.pdf p.15 6.9). */
-        cycle_end = last_strobe_end + length;
+        cycle_end = from + length;
         if (s.has_rdy_busy) {
             check_rdy_busy(t);
         }

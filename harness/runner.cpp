@@ -135,8 +135,9 @@ void fail(const std::string& rule, const std::string& cite, const std::string& e
     g_result.failures.push_back(Finding{rule, cite, expected, actual, "", now_us(), recent_cycles()});
 }
 
-void take_violations(const Chip& chip) {
-    for (const Violation& v : chip.violations) {
+void take_violations(Chip& chip) {
+    for (; chip.violations_taken < chip.violations.size(); chip.violations_taken++) {
+        const Violation& v = chip.violations[chip.violations_taken];
         Finding f = finding_of(v);
         f.limit = board().limit(v.key);
         (f.limit.empty() ? g_result.failures : g_result.limits).push_back(f);
@@ -170,6 +171,7 @@ int main(int argc, char** argv) {
     bool list = false;
     long protocol = -1;
     std::string op, shield, chip;
+    long skip = 0;
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         const char* value = i + 1 < argc ? argv[i + 1] : nullptr;
@@ -189,6 +191,8 @@ int main(int argc, char** argv) {
             shield = value;
         } else if (arg == "--chip") {
             chip = value;
+        } else if (arg == "--skip") {
+            skip = strtol(value, nullptr, 0); /* the first tests that match */
         } else {
             fprintf(stderr, "unknown argument %s\n", arg.c_str());
             return 2;
@@ -212,6 +216,10 @@ int main(int argc, char** argv) {
             if (!programmer().supports(t.chip, &support) || (protocol >= 0 && support.protocol != protocol) ||
                 (!op.empty() && op != kOperationName[t.op]) ||
                 (!chip.empty() && strcasecmp(chip.c_str(), t.chip.c_str()) != 0)) {
+                continue;
+            }
+            if (skip > 0) {
+                skip--;
                 continue;
             }
             if (list) {

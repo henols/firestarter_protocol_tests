@@ -190,6 +190,26 @@ void test_w27c020_erase(void) {
     TEST_ASSERT_EQUAL_HEX8(0xFF, b.c.mem[0x3FFFF]);
 }
 
+/* p.11 Smart Erase, then p.10 Smart Program with its final check at VCC. */
+void test_w27c020_erase_and_program_in_one_command(void) {
+    Bench b(w27c020());
+    std::fill(b.c.mem.begin(), b.c.mem.end(), 0x00);
+    TEST_ASSERT_TRUE(w020_erase(b, HIGH_VOLTAGE));
+    TEST_ASSERT_TRUE(algorithm(b, 0x100, 4));
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+}
+
+/* AM27C256.pdf p.5 gives no count of pulses: a stop after any failed verify is
+ * the FAIL exit, with no final check. */
+void test_am27c256_stop_after_a_failed_verify(void) {
+    Bench b(am27c256());
+    b.c.pulses_needed[0x100] = 1000;
+    TEST_ASSERT_FALSE(algorithm(b, 0x100, 4));
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+}
+
 void test_w27c020_erase_verify_with_vpp_at_vcc(void) {
     Bench b(w27c020());
     std::fill(b.c.mem.begin(), b.c.mem.end(), 0x00);
@@ -295,4 +315,6 @@ void run_eprom27c_tests(void) {
     RUN_TEST(test_w27c020_truth_table);
     RUN_TEST(test_w27c020_erase);
     RUN_TEST(test_w27c020_erase_verify_with_vpp_at_vcc);
+    RUN_TEST(test_w27c020_erase_and_program_in_one_command);
+    RUN_TEST(test_am27c256_stop_after_a_failed_verify);
 }

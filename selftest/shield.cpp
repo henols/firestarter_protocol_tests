@@ -5,6 +5,7 @@
 
 #include "../chips/eeprom28c_parts.h"
 #include "../chips/eprom27_parts.h"
+#include "../harness/patterns.h"
 #include "../shields/rurp_board.h"
 #include "selftest.h"
 #include "spy.h"
@@ -110,6 +111,42 @@ void test_shield_vpe_as_vpp_is_the_high_voltage(void) {
     }
 }
 
+/* A route that stays on with the regulator off holds A9 and /OE high at the
+ * part. */
+void test_shield_fed_pins_are_high_at_the_part(void) {
+    for (const Shield s : kAll) {
+        RurpBoard& b = shield(s);
+        Spy chip;
+        attach(chip, am27c256().pinout, b);
+        latch(b, RurpBoard::LATCH_LSB, 0);
+        latch(b, RurpBoard::LATCH_MSB, 0);
+        b.set_oe(false);
+        control(b, kQ1A9Vpp);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0x0200, pins_now().address, b.name());
+        TEST_ASSERT_TRUE_MESSAGE(pins_now().oe_low, b.name());
+        control(b, kQ2VpeOe);
+        TEST_ASSERT_EQUAL_HEX32_MESSAGE(0, pins_now().address, b.name());
+        TEST_ASSERT_FALSE_MESSAGE(pins_now().oe_low, b.name());
+        b.set_oe(true);
+        detach();
+    }
+}
+
+/* A pair of swapped address lines gives other data at some address, up to
+ * 1 Mbyte and for each smaller part. */
+void test_address_pattern_shows_swapped_lines(void) {
+    for (int high_line = 1; high_line < 20; high_line++) {
+        for (int low_line = 0; low_line < high_line; low_line++) {
+            bool seen = false;
+            for (uint32_t a = 0; !seen && a < (2u << high_line); a++) {
+                const uint32_t differ = ((a >> high_line) ^ (a >> low_line)) & 1u;
+                seen = address_pattern(a) != address_pattern(a ^ (differ << high_line) ^ (differ << low_line));
+            }
+            TEST_ASSERT_TRUE(seen);
+        }
+    }
+}
+
 /* The regulator alone, with no route on, reaches no pin. */
 void test_shield_no_route_no_high_voltage(void) {
     for (const Shield s : kAll) {
@@ -205,4 +242,6 @@ void run_shield_tests(void) {
     RUN_TEST(test_shield_measured_voltage);
     RUN_TEST(test_shield_limit);
     RUN_TEST(test_shield_drives_a_part);
+    RUN_TEST(test_shield_fed_pins_are_high_at_the_part);
+    RUN_TEST(test_address_pattern_shows_swapped_lines);
 }

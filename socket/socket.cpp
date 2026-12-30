@@ -147,8 +147,11 @@ Wiring wire(const Chip& chip, const Pinout& p) {
     return w;
 }
 
+/* The logic level of a pin. A supply that feeds the pin holds it high. A high
+ * voltage does not change the logic signal of the pin: the models read that
+ * voltage from Pins::a9, oe and vpp. */
 bool high(const SocketLevels& s, uint8_t pin) {
-    return ((s.high >> pin) & 1u) != 0;
+    return (((s.high | s.fed) >> pin) & 1u) != 0;
 }
 
 Pins pins_from(const SocketLevels& s) {
@@ -160,7 +163,7 @@ Pins pins_from(const SocketLevels& s) {
             p.address |= (uint32_t)1 << a;
         }
     }
-    p.dip = (s.high >> w.first_pin) & w.dip_mask;
+    p.dip = ((s.high | s.fed) >> w.first_pin) & w.dip_mask;
     p.data = s.data;
     p.data_driven = s.data_driven;
     p.ce_low = !high(s, w.ce);

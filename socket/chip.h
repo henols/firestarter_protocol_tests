@@ -256,6 +256,7 @@ public:
     }
 
     std::vector<Violation> violations;
+    size_t violations_taken = 0; /* the number that the harness has reported */
 
 private:
     std::set<std::string> reported;

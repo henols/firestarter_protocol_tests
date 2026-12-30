@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parent
 STATES = ("FAIL", "LIMITED", "UNSUPPORTED", "PASS")
 OPERATIONS = ("read", "write", "erase", "chip_id", "lock_status", "sdp_lock", "sdp_unlock", "ram_test")
 TIMEOUT_S = 600
+MAX_TIMEOUTS = 2  # for one protocol on one shield
 
 
 class Stop(Exception):
@@ -97,27 +98,32 @@ def broken(test, handler, reason):
 
 
 def run_part(program, protocol, shield, options, expected):
-    """Runs the tests of one protocol on one shield. A crash ends only the test
-    that crashed: the tests after it run chip by chip."""
-    command = [program, "--protocol", protocol, "--shield", shield, *options]
-    try:
-        done = run(command, timeout=TIMEOUT_S)
-        output, ended = done.stdout, "" if done.returncode == 0 else f"the program ended with code {done.returncode}"
-    except subprocess.TimeoutExpired as e:
-        output = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
-        ended = f"the test did not end in {TIMEOUT_S} s"
-    results, open_test = {}, None
-    for event in events(output):
-        if event["event"] == "start":
-            open_test = event
-        elif event["event"] == "result":
-            results[key(event)] = event
-            open_test = None
-    if open_test:
-        results[key(open_test)] = broken(open_test, "", ended)
-    for test in expected:
-        if key(test) not in results:
-            results[key(test)] = broken(test, "", f"not run: {ended or 'the program gave no result'}")
+    """Runs the tests of one protocol on one shield. A crash or a hang ends only
+    the test that did it: the tests after it run in a new process."""
+    results, timeouts = {}, 0
+    while len(results) < len(expected):
+        skip = len(results)
+        command = [program, "--protocol", protocol, "--shield", shield, *options, "--skip", skip]
+        timed_out = False
+        try:
+            done = run(command, timeout=TIMEOUT_S)
+            output, ended = done.stdout, f"the program ended with code {done.returncode}"
+        except subprocess.TimeoutExpired as e:
+            output = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+            ended, timed_out = f"the test did not end in {TIMEOUT_S} s", True
+        for event in events(output):
+            if event["event"] == "result":
+                results[key(event)] = event
+        if len(results) == len(expected):
+            break
+        if timed_out and len(results) > skip:
+            continue  # the time went to more than one test: the open one starts again with all of it
+        timeouts += timed_out
+        test = expected[len(results)]
+        results[key(test)] = broken(test, "", ended)
+        if timeouts == MAX_TIMEOUTS:
+            for test in expected[len(results):]:
+                results[key(test)] = broken(test, "", f"not run: {timeouts} tests of this part did not end")
     return list(results.values())
 
 
@@ -253,7 +259,12 @@ def selftest():
     done = run([directory / "selftest"])
     print("\n".join(l for l in done.stdout.splitlines() if l.strip() and not l.endswith(":PASS")))
     failed |= done.returncode != 0
-    bench = collections.Counter(e["state"] for e in events(run([directory / "bench_tests"]).stdout) if e["event"] == "result")
+    listed = list(events(run([directory / "bench_tests", "--list"]).stdout))
+    done = run([directory / "bench_tests"])
+    bench = collections.Counter(e["state"] for e in events(done.stdout) if e["event"] == "result")
+    if done.returncode or bench.total() != len(listed):
+        print(f"bench adapter: {bench.total()} of {len(listed)} tests ended, exit code {done.returncode}")
+        failed = True
     print("bench adapter:", ", ".join(f"{bench[s]} {s}" for s in STATES))
     return 1 if failed or bench["FAIL"] or not bench["PASS"] else 0
 

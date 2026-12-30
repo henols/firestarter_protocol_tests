@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../socket/pinout.h"
+#include "patterns.h"
 #include "runner.h"
 
 namespace ds {
@@ -57,13 +58,6 @@ struct Expect {
     Expect& source(const std::string& c) { cite = c; return *this; }
 };
 
-/* The test data: the byte at offset i of a write. */
-uint8_t pattern(uint32_t i);
-
-/* A byte for each address. A change of any one address bit changes one bit
- * of the byte, so a stuck, open or swapped address line gives wrong data. */
-uint8_t address_pattern(uint32_t address);
-
 /* The next command on the part that is in the socket. */
 Request next_command(const Target& t, Operation op);
 
@@ -76,7 +70,7 @@ Outcome run_checked(Chip& chip, const Target& t, const Request& c, const Expect&
                     const std::vector<uint8_t>& data = {});
 
 /* The checks of a run that already ended. */
-void check(const Chip& chip, const Outcome& out, const Expect& e);
+void check(Chip& chip, const Outcome& out, const Expect& e);
 
 /* Write `len` bytes of pattern() at `start`. After a pass the part holds each
  * byte, and no byte outside the range changed. */

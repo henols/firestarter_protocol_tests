@@ -544,6 +544,10 @@ public:
                 erase_verify_failed = true;
                 erase_first_fail = address;
             }
+            /* Every byte passed: the next read is a normal read. */
+            if (erase_read.size() == s.size && !erase_verify_failed) {
+                erases_pending_verify = false;
+            }
         }
         return mem[address];
     }
@@ -731,7 +735,15 @@ private:
             if (s.alt_max_pulses != 0 && limit != 0 && (limit == kNoPulseLimit || limit > s.alt_max_pulses)) {
                 limit = s.alt_max_pulses;
             }
-            if (limit == 0 || limit == kNoPulseLimit) {
+            if (limit == kNoPulseLimit) {
+                /* No count in the datasheet: the programmer can stop after
+                 * any failed verify. */
+                if (kv.second > 0 && verified_after.count(kv.first) == 0 && read_since_pulse.count(kv.first)) {
+                    return true;
+                }
+                continue;
+            }
+            if (limit == 0) {
                 continue;
             }
             if (kv.second >= limit && verified_after.count(kv.first) == 0) {
@@ -1207,6 +1219,7 @@ private:
             }
         }
         read_since_pulse.erase(a);
+        erases_pending_verify = false; /* programming started: no read is an erase verify now */
         /* The final check comes after the last pulse of the operation. */
         final_read.clear();
         pulses[a]++;

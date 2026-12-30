@@ -654,6 +654,15 @@ void test_at28c16_byte_write(void) {
     ASSERT_CLEAN(b.c);
 }
 
+/* AT28C16.pdf p.6: tWC runs from the fall of /WE. */
+void test_at28c16_cycle_counts_from_the_fall(void) {
+    Bench b(at28c16());
+    const uint64_t fall = b.d.t;
+    b.we_byte(0x0123, 0x5A);
+    TEST_ASSERT_FALSE(b.c.idle(fall + b.s.t_wc_us - 1));
+    TEST_ASSERT_TRUE(b.c.idle(fall + b.s.t_wc_us));
+}
+
 /* --------------------------------------------------- AT28C17, AT28C64 */
 
 /* -------------------------------------------- negative tests (PR O) */
@@ -1117,4 +1126,5 @@ void run_eeprom28c_tests(void) {
     RUN_TEST(test_x2864a_truth_table);
     RUN_TEST(test_at28c010_truth_table);
     RUN_TEST(test_at28c16_truth_table);
+    RUN_TEST(test_at28c16_cycle_counts_from_the_fall);
 }

@@ -62,7 +62,7 @@ inline void expect_that(bool ok, const char* rule, const std::string& cite, cons
 }
 
 /* Moves the violations of the model to the findings of the test. */
-void take_violations(const Chip& chip);
+void take_violations(Chip& chip);
 
 /* The message ids of the last command, for the report. */
 void note_messages(const std::vector<uint8_t>& ids);
