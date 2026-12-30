@@ -53,6 +53,17 @@ std::string RurpBoard::limit(const std::string& rule) const {
     if (rule == "id_vpp" && vpp_route_ == kQ3P1Vpp && p1_pin_line(vpp_pin_) == 21 && map_.line21 == kQ3P1Vpp) {
         return "socket pin 1 of the shield cannot be at VCC while A9 has a high voltage";
     }
+    /* Only /CE (socket pin 22) and /OE (socket pin 24) are direct pins. /PGM
+     * is a bit of a 74HC573 latch, and the latches and the data pins of the
+     * part are on one data bus (henols/firestarter_fw
+     * document/rurp_schematics_rev1.pdf and document/rurp_ctrl_reg_rev2.png).
+     * A /PGM edge while /CE is low puts
+     * the latch byte on the data pins. A pulse that begins on /PGM therefore
+     * cannot keep tDS and tDH. This is true on every revision. */
+    if (rule == "tCES") {
+        return "/PGM is a latch bit: a /PGM edge while /CE is low puts the latch byte on the data pins, "
+               "so no pulse can begin on /PGM and keep tDS and tDH";
+    }
     return "";
 }
 

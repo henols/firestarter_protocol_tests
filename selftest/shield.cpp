@@ -211,6 +211,11 @@ void test_shield_limit(void) {
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_2_2).limit("id_vpp").c_str());
     connect(shield(SHIELD_REV_0_1), 32, 1);
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_0_1).limit("id_vpp").c_str());
+    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_0_1).limit("tCES").size());
+    TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_0_1).limit("tDH").c_str());
+    connect(shield(SHIELD_REV_2_2), 28, 1);
+    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_2_2).limit("tCES").size());
+    TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_2_2).limit("tDS").c_str());
 }
 
 /* The shield and the socket together: a part gets its address and VCC. */

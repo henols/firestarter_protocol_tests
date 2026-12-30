@@ -60,9 +60,16 @@ than the time on a real board:
 ## Limits of a shield
 
 A chip reports only which signal is wrong. The board decides if any firmware
-can give the right one (`Board::limit()`). There is one such case now: on
-Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has the
-high voltage for the identifier. A test that breaks only such rules is LIMITED.
+can give the right one (`Board::limit()`). There are two such cases now:
+
+- On Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has
+  the high voltage for the identifier (`id_vpp`).
+- On every revision, /PGM is a latch bit, and the latches share the data bus
+  with the part. A /PGM edge while /CE is low puts the latch byte on the data
+  pins. A pulse that begins on /PGM therefore cannot keep tDS and tDH, so
+  `tCES` is a limit.
+
+A test that breaks only such rules is LIMITED.
 
 ## Shields
 
