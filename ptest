@@ -251,7 +251,7 @@ def markdown(report):
 
 def selftest():
     failed = False
-    for check in ("check_layers.py", "check_rules.py"):
+    for check in ("check_layers.py", "check_rules.py", "check_datasheets.py"):
         done = run([sys.executable, ROOT / "tools" / check])
         print(done.stdout + done.stderr, end="")
         failed |= done.returncode != 0

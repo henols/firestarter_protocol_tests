@@ -1,6 +1,6 @@
 /*
  * 12 V Intel flash. Two models with two different
- * algorithms, from these datasheets in firestarter_app/datasheets/. The
+ * algorithms, from these files in datasheets/. The
  * parts in Memory_Datasheets/ folders 35 and 37 use the same models. Each
  * spec in intel28f_parts.h gives the pages of its own datasheet (the cite_*
  * fields).

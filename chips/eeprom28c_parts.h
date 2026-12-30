@@ -1,8 +1,7 @@
 /*
  * The baseline 28C EEPROM parts, for the
  * model of eeprom28c.h. Each value cites its datasheet page. A page is the page of
- * the PDF. The PDFs are in datasheets/ of henols/firestarter_app. A path that
- * starts with Memory_Datasheets/ is a path below that directory.
+ * the PDF. A path is a path below datasheets/.
  */
 
 #pragma once
@@ -44,7 +43,7 @@ inline TruthTable atmel_modes(const char* cite, bool chip_erase) {
 }
 
 /* The Xicor "Mode Selection" table (CE, OE, WE, Mode, I/O): X2864A.pdf p.2,
- * X2816A.pdf p.2 and X28C256.pdf p.11 print these five rows. The Write
+ * Memory_Datasheets/32/X2816A.pdf p.2 and Memory_Datasheets/06/X28C256.pdf p.11 print these five rows. The Write
  * Inhibit rows print the I/O as a dash (not given). */
 inline TruthTable xicor_modes(const char* cite) {
     return TruthTable{cite,
@@ -58,7 +57,7 @@ inline TruthTable xicor_modes(const char* cite) {
 }
 
 /* The Catalyst "Mode Selection" table (CE, WE, OE, I/O, Power):
- * CAT28C64B.pdf p.3 and CAT28C256.pdf p.4 print these five rows. The table
+ * CAT28C64B.pdf p.3 and Memory_Datasheets/06/CAT28C256.pdf p.4 print these five rows. The table
  * draws the write pulses as a low pulse. */
 inline TruthTable catalyst_modes(const char* cite) {
     return TruthTable{cite,
@@ -257,7 +256,7 @@ struct Eeprom28Part {
 static const char* const kSoftwareEraseNote = "AT28C_Software_Chip_Erase.pdf p.1: every byte FFH";
 
 static const Eeprom28Part kEeprom28Parts[] = {
-    {"AT28C16", at28c16, "AT28C16.pdf p.2: no software chip erase"},
+    {"AT28C16", at28c16, "Memory_Datasheets/32/AT28C16.pdf p.2: no software chip erase"},
     {"AT28C64B", at28c64b, kSoftwareEraseNote},
     {"X2864A", x2864a, "X2864A.pdf p.7: no software chip erase"},
     {"AT28C256", at28c256, kSoftwareEraseNote},

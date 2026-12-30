@@ -2,8 +2,9 @@
 
 ## A chip in an existing family
 
-1. In `chips/<family>_parts.h`, write the spec from the datasheet. Cite the page
-   of each value. Add the truth table.
+1. Put the datasheet in `datasheets/`, with a line in `Index.csv`. In
+   `chips/<family>_parts.h`, write the spec from it. Cite the path and the page of
+   each value. Add the truth table.
 2. In `chips/pinouts.h`, add the pinout from the datasheet drawing.
 3. Add the chip to the table at the end of `chips/<family>_parts.h`.
 4. In `adapters/firestarter/rows.h`, add the row that the host sends for it.

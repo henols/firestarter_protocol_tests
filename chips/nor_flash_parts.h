@@ -1,8 +1,7 @@
 /*
  * The baseline NOR flash parts, for the
  * model of nor_flash.h. Each value cites its datasheet page. A page is the page of
- * the PDF. The PDFs are in datasheets/ of henols/firestarter_app. A path that
- * starts with Memory_Datasheets/ is a path below that directory.
+ * the PDF. A path is a path below datasheets/.
  */
 
 #pragma once

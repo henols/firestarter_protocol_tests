@@ -654,7 +654,7 @@ void test_at28c16_byte_write(void) {
     ASSERT_CLEAN(b.c);
 }
 
-/* AT28C16.pdf p.6: tWC runs from the fall of /WE. */
+/* Memory_Datasheets/32/AT28C16.pdf p.6: tWC runs from the fall of /WE. */
 void test_at28c16_cycle_counts_from_the_fall(void) {
     Bench b(at28c16());
     const uint64_t fall = b.d.t;
@@ -799,19 +799,19 @@ void test_x2864a_truth_table(void) {
     check_28c_truth(x2864a());
 }
 
-/* AT28C010.pdf p.4 Operating Modes: every row. */
+/* Memory_Datasheets/31/AT28C010.pdf p.4 Operating Modes: every row. */
 void test_at28c010_truth_table(void) {
     check_28c_truth(at28c010());
 }
 
-/* AT28C16.pdf p.4 Operating Modes: every row. */
+/* Memory_Datasheets/32/AT28C16.pdf p.4 Operating Modes: every row. */
 void test_at28c16_truth_table(void) {
     check_28c_truth(at28c16());
 }
 
 /* ------------------------------------------- WE128K8, WE256K8, WE512K8 */
 
-/* WE256K8.pdf p.10 Fig. 10 and p.11 Fig. 11: the command bytes at
+/* Memory_Datasheets/44/WE256K8.pdf p.10 Fig. 10 and p.11 Fig. 11: the command bytes at
  * 5555/2AAA (A14-A0) of the block at `base`. */
 static void we_enable_code(Bench& b, uint32_t base) {
     b.byte(base + 0x5555, 0xAA);
@@ -832,7 +832,7 @@ static void we_disable_code(Bench& b, uint32_t base) {
 
 /* ------------------------------------------------------- X2816B, X2816C */
 
-/* X2816B.pdf and X2816C.pdf p.7 Page Write Operation: up to 16 bytes with the
+/* Memory_Datasheets/48/X2816B.pdf and Memory_Datasheets/48/X2816C.pdf p.7 Page Write Operation: up to 16 bytes with the
  * same A4-A10, each within 3-20 us of the fall of the preceding /WE (p.4
  * tBLC). DATA polling on I/O7 (p.7). */
 static void xicor2816_page_write(const Eeprom28Spec& spec) {
@@ -942,7 +942,7 @@ static void xicor_byte_leaves_the_page(const Eeprom28Spec& spec) {
     Bench b(spec);
     b.byte(0x0000, 0x01);
     b.byte((uint32_t)spec.page_size, 0x02);
-    ASSERT_ONLY_RULE(b.c, "page_leave", "X28C010.pdf p.4");
+    ASSERT_ONLY_RULE(b.c, "page_leave", "Memory_Datasheets/48/X28C010.pdf p.4");
 }
 
 /* p.4 tWC: 10 ms max. */
@@ -986,7 +986,7 @@ static void xicor_write_9_us_after_the_poll(Bench& b) {
 
 /* ------------------------------------------- 1990 Atmel Data Book parts */
 
-/* Memory_Datasheets/48/AT28HC64.pdf, AT28PC64.pdf p.2: 1 to 32 bytes with the
+/* Memory_Datasheets/48/AT28HC64.pdf, Memory_Datasheets/48/AT28PC64.pdf p.2: 1 to 32 bytes with the
  * same A5-A12, each byte within 150 us of the first byte; p.6 tWC 2 ms max. */
 static void atmel_page32_write(const Eeprom28Spec& spec) {
     Bench b(spec);
@@ -1016,7 +1016,7 @@ static void atmel_page32_cycle_is_2_ms(const Eeprom28Spec& spec) {
 
 /* -------------------------------------------------------- Catalyst 1992-2004 */
 
-/* Memory_Datasheets/48/CAT28C257.pdf and CAT28C010.pdf p.7: 1 to 128 bytes,
+/* Memory_Datasheets/48/CAT28C257.pdf and Memory_Datasheets/48/CAT28C010.pdf p.7: 1 to 128 bytes,
  * one write cycle. */
 static void check_cat_page128(const Eeprom28Spec& s, uint32_t base) {
     Bench b(s);

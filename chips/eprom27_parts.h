@@ -1,8 +1,7 @@
 /*
  * The baseline EPROM parts (protocols 0x07, 0x08 and 0x0B), for the
  * model of eprom27.h. Each value cites its datasheet page. A page is the page of
- * the PDF. The PDFs are in datasheets/ of henols/firestarter_app. A path that
- * starts with Memory_Datasheets/ is a path below that directory.
+ * the PDF. A path is a path below datasheets/.
  */
 
 #pragma once
@@ -363,8 +362,7 @@ inline const EpromSpec& w27c512() {
 }
 
 /* ===================================================================
- * 24-pin parts from firestarter_app/datasheets/Memory_Datasheets/. A
- * citation names the path below datasheets/. The page is the PDF page.
+ * 24-pin parts from Memory_Datasheets/.
  * =================================================================== */
 
 /* ------------------------------------------------------------------------

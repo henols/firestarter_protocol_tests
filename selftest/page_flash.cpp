@@ -832,7 +832,7 @@ void test_at29c256_power_up_write_inhibit(void) {
     b.c.vcc_switched(true, b.d.t);
     b.page(0x0000, 0x10);
     b.wait_cycle();
-    ASSERT_RULE(b.c, "tPUW", "AT29C256.pdf p.3");
+    ASSERT_RULE(b.c, "tPUW", "Memory_Datasheets/08/AT29C256.pdf p.3");
     TEST_ASSERT_EQUAL_HEX8(0xFF, b.c.mem[0x0000]);
 }
 

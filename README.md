@@ -54,6 +54,7 @@ Each part has its own directory and knows only the parts that the table names.
 | `shields/` | The RURP shield in its three electrical profiles. | `socket/` |
 | `adapters/firestarter/` | `firestarter_fw` on the RURP shield, with its database rows. | `harness/`, `shields/` |
 | `adapters/bench/` | A small second programmer with its own board. It proves that the tests need no Firestarter part. | `harness/` |
+| `datasheets/` | The datasheets and schematics that the code cites. | |
 | `selftest/` | The tests of the models, the socket and the shield. | |
 
 The chips check signals, not voltages: a pin is low, high, or at its high

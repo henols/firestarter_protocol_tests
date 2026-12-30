@@ -53,7 +53,7 @@ struct IntelBench {
  *     write (Part::command_writes).
  *   - mfr and dev are the codes of the identifier rows of the table.
  *   - step_us 10 us is longer than each setup and hold time that these
- *     tables use: the longest is tVPEL, 1 us (MX26C2000B.pdf p.12); the
+ *     tables use: the longest is tVPEL, 1 us (Memory_Datasheets/25/MX26C2000B.pdf p.12); the
  *     others are in ns. pulse_us 1 us is longer than tWP (ns).
  * The spec must outlive the adapter. */
 template <class Spec>

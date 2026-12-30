@@ -4,8 +4,8 @@
 
 - A datasheet rule is a hard rule. Do not change a test or a model to make a
   firmware pass.
-- Each value in `chips/` cites its datasheet file and page. The file names are
-  those of `datasheets/` in `henols/firestarter_app`.
+- Each value in `chips/` cites its datasheet file and page. A citation is a
+  path below `datasheets/`.
 - When a model and the truth table of the datasheet differ, the model is wrong.
 - A test cannot switch a rule off, and there is no list of known failures.
 

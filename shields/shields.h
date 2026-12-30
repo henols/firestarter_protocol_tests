@@ -44,7 +44,10 @@ static const uint8_t kQ7RegOn = 0x80;    /* ~REG_DISABLE: high = the regulator i
 
 /* The bus line of each socket pin (index 1..32), 0xFF for a fixed net:
  * the same on every shield profile.
- * RURP_Rev2.3.kicad_sch (firestarter_app datasheets/Memory_Datasheets/07) */
+ * Memory_Datasheets/07/RURP_Rev2.3.kicad_sch and
+ * Memory_Datasheets/07/RURP_Rev2.3.pdf show it.
+ * Memory_Datasheets/07/RURP_Rev2.1.kicad_sch and
+ * Memory_Datasheets/07/RURP_Rev2.1.pdf are the same. */
 static const uint8_t kSocketLine[33] = {
     0xFF,
     21, 16, 15, 12, 7, 6, 5, 4, /* socket 1..8 */

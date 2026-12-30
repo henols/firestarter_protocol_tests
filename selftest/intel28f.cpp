@@ -651,7 +651,7 @@ void test_qp_read_needs_we_high(void) {
 /* ------------------------------------------------------- DIP pinouts */
 
 /* The pinout of each 28F010-kind spec: VPP on the VPP pin of the model, and
- * no RP# pin. M28F201.pdf and M5M28F101AFP.pdf have no DIP drawing. */
+ * no RP# pin. Memory_Datasheets/37/M28F201.pdf and Memory_Datasheets/37/M5M28F101AFP.pdf have no DIP drawing. */
 void test_qp_pinouts_agree_with_the_specs(void) {
     const QuickPulse28FSpec* specs[] = {&p28f010()};
     for (const QuickPulse28FSpec* s : specs) {

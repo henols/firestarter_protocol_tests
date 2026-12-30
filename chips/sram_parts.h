@@ -1,8 +1,7 @@
 /*
  * The baseline SRAM, NV SRAM and F-RAM parts (protocols 0x0E, 0x27, 0x28 and 0x29), for the
  * model of sram.h. Each value cites its datasheet page. A page is the page of
- * the PDF. The PDFs are in datasheets/ of henols/firestarter_app. A path that
- * starts with Memory_Datasheets/ is a path below that directory.
+ * the PDF. A path is a path below datasheets/.
  *
  * Not in the datasheet, so not a rule: the time from VTP to the write
  * protection of the DS1245 (the model: none), and what a write in progress at
@@ -182,7 +181,7 @@ DS_NV(ds1245ab, "DS1245AB", 0x20000, 125000, "Memory_Datasheets/02/DS1245Y-AB.pd
  * VDD 4.5-5.5 V; FM1608 any pin -0.5 V to VDD+0.5 (no VDD rating); FM1808
  * VDD -1.0 to +7.0 V, VIN -1.0 V to VDD+1.0 V. p.8: tCA max 10,000 ns;
  * note 1: below 4.0 V, VDD must go to 0 V (+0.1 V) for 1.0 us. */
-/* FM1608.pdf p.2 and FM1808.pdf p.2 Functional Truth Table (/CE, /WE,
+/* Memory_Datasheets/40/FM1608.pdf p.2 and Memory_Datasheets/40/FM1808.pdf p.2 Functional Truth Table (/CE, /WE,
  * /OE). "Latch Address" is the fall of /CE ("!") with /WE and /OE X. The
  * cycle after the fall is the one that the other rows give: a write with
  * /WE L (Write: L L X), a read with /WE H and /OE L (Read: L H L), and with

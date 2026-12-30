@@ -444,7 +444,7 @@ public:
         }
         if (protect_verify && (raw & 0x202) == 0x202) {
             /* The verify of the protect without 12 V: A1 and A9 high, 01H
-             * when the sector at the address is protected (MX29F002-002N.pdf
+             * when the sector at the address is protected (Memory_Datasheets/16/MX29F002-002N.pdf
              * p.38: "Read from Sector Addr=SA, A1=1", "Data=01H?"). */
             return is_protected(sector_of(address)) ? 0x01 : 0x00;
         }

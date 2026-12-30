@@ -200,7 +200,7 @@ void test_w27c020_erase_and_program_in_one_command(void) {
     ASSERT_CLEAN(b.c);
 }
 
-/* AM27C256.pdf p.5 gives no count of pulses: a stop after any failed verify is
+/* Memory_Datasheets/18/AM27C256.pdf p.5 gives no count of pulses: a stop after any failed verify is
  * the FAIL exit, with no final check. */
 void test_am27c256_stop_after_a_failed_verify(void) {
     Bench b(am27c256());
@@ -250,7 +250,7 @@ void test_w27c020_truth_table(void) {
     t27::check(w27c020(), w);
 }
 
-/* W27E040.pdf p.2 Erase Mode and Erase Verify Mode, p.11 Smart Erase: VPP
+/* Memory_Datasheets/47/W27E040.pdf p.2 Erase Mode and Erase Verify Mode, p.11 Smart Erase: VPP
  * and A9 at VPE, /OE high, A0 and the other address pins low, data pins high,
  * one /CE low pulse of 100 ms; then the erase verify of every byte with VPP at
  * VPE, /CE high and /OE low. */

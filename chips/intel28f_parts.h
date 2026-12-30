@@ -1,8 +1,7 @@
 /*
  * The baseline 12 V Intel flash parts, for the
  * model of intel28f.h. Each value cites its datasheet page. A page is the page of
- * the PDF. The PDFs are in datasheets/ of henols/firestarter_app. A path that
- * starts with Memory_Datasheets/ is a path below that directory.
+ * the PDF. A path is a path below datasheets/.
  *
  * Not in the datasheet, so not a rule:
  *   28F001BX: the suspend latency (the model uses 20 us), B0H or D0H with no
@@ -89,7 +88,7 @@ inline TruthTable wsm_truth(const char* cite, bool cat) {
  * The DIP pinouts (pinout.h), each copied pin by pin from the DIP drawing of
  * the datasheet of the part. The tokens: CE#, /CE, /E -> CE; OE#, /OE, /G
  * -> OE; WE#, /WE, /W -> WE; RP# -> RP; I/On, Qn, Dn -> DQn; VSS -> GND.
- * M28F201.pdf (PLCC32 and TSOP32 only) and M5M28F101AFP.pdf (SOP, PLCC and
+ * Memory_Datasheets/37/M28F201.pdf (PLCC32 and TSOP32 only) and Memory_Datasheets/37/M5M28F101AFP.pdf (SOP, PLCC and
  * TSOP only) have no DIP drawing: their specs have no pinout.
  * ------------------------------------------------------------------------ */
 

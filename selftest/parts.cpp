@@ -102,7 +102,7 @@ void test_parts_power_up_times(void) {
     for (const auto& p : kEeprom28Parts) check_power_up<Eeprom28>(p.spec(), p.spec().t_pur_us, p.spec().t_puw_us);
 }
 
-/* HM6116.pdf p.5: the address is valid from tAS before the write to tWR after
+/* Memory_Datasheets/01/HM6116.pdf p.5: the address is valid from tAS before the write to tWR after
  * it. */
 void test_sram_address_change_in_write(void) {
     Sram c(hm6116());
@@ -114,10 +114,10 @@ void test_sram_address_change_in_write(void) {
     d.we(true);
     TEST_ASSERT_FALSE(c.has("address_change_in_write"));
     d.address(0x11);
-    ASSERT_RULE(c, "address_change_in_write", "HM6116.pdf p.5");
+    ASSERT_RULE(c, "address_change_in_write", "Memory_Datasheets/01/HM6116.pdf p.5");
 }
 
-/* M27C801.pdf: VCC 2 us (tVCHEL) before the program pulse. */
+/* Memory_Datasheets/23/M27C801.pdf: VCC 2 us (tVCHEL) before the program pulse. */
 void test_m27c801_vcc_setup(void) {
     for (const uint64_t wait : {1, 2}) {
         Eprom27 c(m27c801());
