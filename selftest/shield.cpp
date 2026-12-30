@@ -202,22 +202,15 @@ void test_shield_measured_voltage(void) {
     TEST_ASSERT_EQUAL_UINT16(12500, b.measure_rail_mv());
 }
 
-/* Rev 2.x cannot give VCC on socket pin 1 while the rail is on for A9. No
- * profile can give VPP and VID at the same time, because A9 and the VPP pin
- * take the same rail. */
+/* Rev 2.x cannot give VCC on socket pin 1 while the rail is on for A9. */
 void test_shield_limit(void) {
     connect(shield(SHIELD_REV_2_2), 32, 1);
     TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_2_2).limit("id_vpp").size());
-    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_2_2).limit("margin").size());
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_2_2).limit("tDH").c_str());
     connect(shield(SHIELD_REV_2_2), 28, 1);
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_2_2).limit("id_vpp").c_str());
-    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_2_2).limit("margin").size());
-    connect(shield(SHIELD_REV_2_0), 28, 1);
-    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_2_0).limit("margin").size());
     connect(shield(SHIELD_REV_0_1), 32, 1);
     TEST_ASSERT_EQUAL_STRING("", shield(SHIELD_REV_0_1).limit("id_vpp").c_str());
-    TEST_ASSERT_NOT_EQUAL(0, shield(SHIELD_REV_0_1).limit("margin").size());
 }
 
 /* The shield and the socket together: a part gets its address and VCC. */

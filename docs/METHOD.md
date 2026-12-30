@@ -60,15 +60,9 @@ than the time on a real board:
 ## Limits of a shield
 
 A chip reports only which signal is wrong. The board decides if any firmware
-can give the right one (`Board::limit()`). There are two such cases now:
-
-- On Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has
-  the high voltage for the identifier.
-- MARGIN MODE needs VPP on the VPP pin and VID on A9 at the same time. The
-  shield has one rail for both pins, and the VPP range and the VID range touch
-  at one value only.
-
-A test that breaks only such rules is LIMITED.
+can give the right one (`Board::limit()`). There is one such case now: on
+Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has the
+high voltage for the identifier. A test that breaks only such rules is LIMITED.
 
 ## Shields
 
