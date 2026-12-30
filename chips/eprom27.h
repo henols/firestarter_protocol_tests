@@ -40,9 +40,13 @@
  *                      tVPH after it
  *     vpp_drop         (separate VPP pin) VPP left the program level during
  *                      the pulse
- *     tCES             (/PGM parts) /CE not low tCES before /PGM fell; a
- *                      pulse that /CE starts programs nothing (AMD overlap
- *                      parts: a pulse can begin on /CE)
+ *     tCES             (/PGM parts) /CE not low tCES before /PGM fell, or
+ *                      /CE rose before /PGM; a pulse that /CE starts
+ *                      programs nothing
+ *     tCES_overlap     (AMD overlap parts) /PGM fell less than tCES after
+ *                      /CE; a pulse can begin on /CE
+ *     tCES_pins_any    tCES of an erase pulse whose address and data pins
+ *                      are X (erase_pins_any)
  *     tVCS             VCC on less than tVCS before the pulse
  *     tVS              (W27C512) VPP rose with /CE low or less than TVS
  *                      after /CE rose
@@ -962,14 +966,14 @@ private:
             /* The overlap of /CE and /PGM low: a pulse that begins on /PGM
              * needs /CE low tCES before; one that begins on /CE is allowed. */
             if (t_pgm == t && t_ce != t && t < t_ce + s.t_ces_us) {
-                rule(t, "tCES", "%s: /PGM fell %llu us after /CE; tCES is %llu us. The pulse programs "
+                rule(t, "tCES_overlap", "%s: /PGM fell %llu us after /CE; tCES is %llu us. The pulse programs "
                      "nothing [%s]", s.part, ull(t - t_ce), ull(s.t_ces_us), cite);
                 valid = false;
             }
         } else if (s.kind == PGM_LOW) {
             /* The pulse must start on /PGM, with /CE already low tCES. */
             if (t_pgm != t || t < t_ce + s.t_ces_us) {
-                rule(t, "tCES", "%s: the %s pulse did not begin on /PGM %llu us or more after /CE fell "
+                rule(t, pins_any ? "tCES_pins_any" : "tCES", "%s: the %s pulse did not begin on /PGM %llu us or more after /CE fell "
                      "(%s). The pulse %s nothing [%s]", s.part, ty == ERASE ? "erase" : "program", ull(s.t_ces_us),
                      t_pgm != t ? "/PGM was already low" : "/CE fell too late", ty == ERASE ? "erases" : "programs",
                      cite);
@@ -1082,7 +1086,8 @@ private:
                 valid = false;
             }
             if (s.kind == PGM_LOW && !s.pgm_overlap && !p.ce_low && p.we_low) {
-                rule(t, s.t_ceh_us ? "tCEH" : "tCES", "%s: /CE rose before /PGM [%s]", s.part, erase_ac());
+                const char* key = s.erase_pins_any ? "tCES_pins_any" : "tCES";
+                rule(t, s.t_ceh_us ? "tCEH" : key, "%s: /CE rose before /PGM [%s]", s.part, erase_ac());
             }
             erases_pending_verify = true;
             if (s.erase_verify_resume && erase_verify_failed) {
