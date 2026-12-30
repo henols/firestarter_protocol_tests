@@ -153,6 +153,43 @@ inline const QuickPulse28FSpec& p28f010() {
     return s;
 }
 
+/* Memory_Datasheets/25/MX26C2000B.pdf (Macronix, PM0765 rev 0.7, October
+ * 2001, Advance Information). The 28F010 command set with VPP at VPPH: 25
+ * program pulses of 10 us per byte, 100 ms erase pulses (at most 30) with no
+ * 00H program first. VPPL is not given: the read tables have VPP = VCC
+ * (p.11), so VPPL is VIH. */
+inline const QuickPulse28FSpec& mx26c2000b() {
+    static QuickPulse28FSpec s = [] {
+        QuickPulse28FSpec e{};
+        e.part = "MX26C2000B";
+        e.size = 0x40000;
+        e.manufacturer_id = 0xC2;      /* p.5 Table 1 */
+        e.device_id = 0xC3;
+        e.t_whwh1_us = 10;             /* p.12 */
+        e.t_whwh2_us = 100000;         /* p.12 */
+        e.t_whgl_us = 6;               /* p.12 */
+        e.max_program_pulses = 25;     /* p.3, p.7 */
+        e.max_erase_pulses = 30;       /* p.3, p.6, p.8 */
+        e.id_vpp = ID_VPP_LOGIC;       /* p.5 Table 1: the identifier rows have VPP at VPPL */
+        e.erase_no_preprogram = true;  /* p.3 */
+        e.t_vpel_us = 1;               /* p.12 */
+        e.t_vcs_us = 50;               /* p.11, p.12 */
+        e.cite_cmd = "Memory_Datasheets/25/MX26C2000B.pdf p.13 Table 2";
+        e.cite_ops = "Memory_Datasheets/25/MX26C2000B.pdf p.3, p.6";
+        e.cite_program = "Memory_Datasheets/25/MX26C2000B.pdf p.3, p.7";
+        e.cite_erase = "Memory_Datasheets/25/MX26C2000B.pdf p.3, p.6, p.8";
+        e.cite_dc = "Memory_Datasheets/25/MX26C2000B.pdf p.4";
+        e.cite_ac = "Memory_Datasheets/25/MX26C2000B.pdf p.12";
+        e.cite_id = "Memory_Datasheets/25/MX26C2000B.pdf p.4, p.5";
+        e.cite_id_vpp = "Memory_Datasheets/25/MX26C2000B.pdf p.5, p.11";
+        e.truth = qp_intel_truth("Memory_Datasheets/25/MX26C2000B.pdf p.5 Table 1 Bus Operations",
+                                 "Manufacturer Identification", "Device Identification", "Program", T::H);
+        e.pinout = PINOUT_MX26C2000B();
+        return e;
+    }();
+    return s;
+}
+
 /* ---- The baseline parts of the family ------------------------------------ */
 
 /* No status register: the programmer verifies each byte. */
@@ -164,6 +201,7 @@ struct QuickPulsePart {
 
 static const QuickPulsePart kQuickPulseParts[] = {
     {"P28F010", p28f010, 0x89B4},
+    {"MX26C2000", mx26c2000b, 0xC2C3},
 };
 
 /* A status register, and a boot block that needs 12 V on RP#. */

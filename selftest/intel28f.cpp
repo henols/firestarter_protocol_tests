@@ -606,7 +606,102 @@ void test_qp_rule_erase_pulses(void) {
 /* ------------------------------------------------------------- MX26C2000B */
 
 #define MX2_PAGE "Memory_Datasheets/25/MX26C2000B.pdf"
-const uint16_t kMxVpph = 12750; /* p.10 VPP1 12.5-13.0 V */
+
+/* p.3, p.7, p.8: 90H, the program algorithm on one byte, and the erase with
+ * no 00H program first, whose verify starts at 0000H. */
+void test_qp_mx26c2000b_algorithms(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(HIGH_VOLTAGE);
+    b.wait(b.s.t_vpel_us);
+    b.w(0, 0x90);
+    TEST_ASSERT_EQUAL_HEX8(0xC2, b.read(0));
+    TEST_ASSERT_EQUAL_HEX8(0xC3, b.read(1));
+    b.w(0, 0x00);
+    TEST_ASSERT_EQUAL_HEX8(0x5A, b.program_loop(0x100, 0x5A));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b.erase_loop(0));
+    b.w(0, 0x00);
+    b.d.vpp(LOGIC_HIGH);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b.read(0x100));
+    ASSERT_CLEAN(b.c);
+}
+
+/* p.8: after a failed byte the next pulse, then the verify again at that
+ * byte. */
+void test_qp_mx26c2000b_erase_verify_resumes(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(HIGH_VOLTAGE);
+    b.wait(b.s.t_vpel_us);
+    b.fill(0, b.s.size, 0x00);
+    b.w(0, 0x20);
+    b.w(0, 0x20);
+    b.wait(b.s.t_whwh2_us);
+    b.w(0x10, 0xA0);
+    b.wait(b.s.t_whgl_us);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b.read(0x10));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b.erase_loop(0x11));
+    ASSERT_CLEAN(b.c);
+}
+
+/* p.3, p.6, p.8: at most 30 erase pulses. */
+void test_qp_mx26c2000b_31_erase_pulses(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(HIGH_VOLTAGE);
+    b.wait(b.s.t_vpel_us);
+    for (int i = 0; i < 30; i++) {
+        b.erase_loop(0);
+    }
+    TEST_ASSERT_FALSE(b.c.has("erase_pulses"));
+    b.erase_loop(0);
+    ASSERT_ONLY_RULE(b.c, "erase_pulses", MX2_PAGE " p.3, p.6, p.8");
+}
+
+/* p.4, p.5: the command register takes a write only with VPP at VPPH. */
+void test_qp_mx26c2000b_write_with_vpp_low(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(LOGIC_HIGH);
+    b.w(0, 0x40);
+    b.w(0x100, 0x00);
+    TEST_ASSERT_EQUAL_UINT32(0, (uint32_t)b.c.command_writes);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, b.c.mem[0x100]);
+}
+
+/* p.12 tVPEL 1 us. */
+void test_qp_mx26c2000b_ce_low_right_after_vpp(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(HIGH_VOLTAGE);
+    b.w(0, 0x00);
+    ASSERT_ONLY_RULE(b.c, "tVPEL", MX2_PAGE " p.12");
+}
+
+/* p.11, p.12 tVCS 50 us. */
+void test_qp_mx26c2000b_ce_low_right_after_vcc(void) {
+    Qp b(mx26c2000b());
+    b.d.vcc(LOGIC_LOW);
+    b.d.vcc(LOGIC_HIGH);
+    b.wait(10);
+    b.read(0);
+    ASSERT_ONLY_RULE(b.c, "tVCS", MX2_PAGE " p.12");
+}
+
+/* p.5 Table 1: the identifier with A9 at VID is a READ-ONLY row (VPP at
+ * VPPL). */
+void test_qp_mx26c2000b_identifier_with_vpp_high(void) {
+    Qp b(mx26c2000b());
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.a9(HIGH_VOLTAGE);
+    b.wait(b.s.t_vpel_us);
+    TEST_ASSERT_EQUAL_HEX8(0xC3, b.read(1));
+    ASSERT_ONLY_RULE(b.c, "id_vpp_high", MX2_PAGE " p.5, p.11");
+}
+
+void test_qp_mx26c2000b_identifier_with_a9_at_vid(void) {
+    Qp b(mx26c2000b());
+    b.d.a9(HIGH_VOLTAGE);
+    TEST_ASSERT_EQUAL_HEX8(0xC2, b.read(0));
+    TEST_ASSERT_EQUAL_HEX8(0xC3, b.read(1));
+    b.d.a9(LOGIC_LOW);
+    ASSERT_CLEAN(b.c);
+}
 
 /* ------------------------------------------------------- truth tables */
 
@@ -632,6 +727,11 @@ void test_28f010_truth_table(void) {
     qp_truth_table(p28f010(), 0x89, 0xB4);
 }
 
+/* Memory_Datasheets/25/MX26C2000B.pdf p.5 Table 1: C2H, C3H. */
+void test_mx26c2000b_truth_table(void) {
+    qp_truth_table(mx26c2000b(), 0xC2, 0xC3);
+}
+
 /* 28F010.pdf p.7 Table 2: the Read row has WE# at VIH, also at VPPL. With
  * WE# low the outputs are off. */
 void test_qp_read_needs_we_high(void) {
@@ -653,7 +753,7 @@ void test_qp_read_needs_we_high(void) {
 /* The pinout of each 28F010-kind spec: VPP on the VPP pin of the model, and
  * no RP# pin. Memory_Datasheets/37/M28F201.pdf and Memory_Datasheets/37/M5M28F101AFP.pdf have no DIP drawing. */
 void test_qp_pinouts_agree_with_the_specs(void) {
-    const QuickPulse28FSpec* specs[] = {&p28f010()};
+    const QuickPulse28FSpec* specs[] = {&p28f010(), &mx26c2000b()};
     for (const QuickPulse28FSpec* s : specs) {
         assert_pinout_agrees<QuickPulse28F>(*s);
         TEST_ASSERT_EQUAL_UINT8_MESSAGE(0, pin_with(s->pinout, "RP"), s->part);
@@ -706,8 +806,17 @@ void run_intel28f_tests(void) {
     RUN_TEST(test_qp_1000_erase_pulses);
     RUN_TEST(test_qp_rule_program_pulses);
     RUN_TEST(test_qp_rule_erase_pulses);
+    RUN_TEST(test_qp_mx26c2000b_algorithms);
+    RUN_TEST(test_qp_mx26c2000b_erase_verify_resumes);
+    RUN_TEST(test_qp_mx26c2000b_31_erase_pulses);
+    RUN_TEST(test_qp_mx26c2000b_write_with_vpp_low);
+    RUN_TEST(test_qp_mx26c2000b_ce_low_right_after_vpp);
+    RUN_TEST(test_qp_mx26c2000b_ce_low_right_after_vcc);
+    RUN_TEST(test_qp_mx26c2000b_identifier_with_vpp_high);
+    RUN_TEST(test_qp_mx26c2000b_identifier_with_a9_at_vid);
     RUN_TEST(test_28f001bx_t_truth_table);
     RUN_TEST(test_28f010_truth_table);
+    RUN_TEST(test_mx26c2000b_truth_table);
     RUN_TEST(test_qp_read_needs_we_high);
     RUN_TEST(test_qp_pinouts_agree_with_the_specs);
 }
