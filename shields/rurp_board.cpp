@@ -53,6 +53,13 @@ std::string RurpBoard::limit(const std::string& rule) const {
     if (rule == "id_vpp" && vpp_route_ == kQ3P1Vpp && p1_pin_line(vpp_pin_) == 21 && map_.line21 == kQ3P1Vpp) {
         return "socket pin 1 of the shield cannot be at VCC while A9 has a high voltage";
     }
+    /* MARGIN MODE needs VPP on the VPP pin and VID on A9 at the same time.
+     * Q1 (A9) and the VPP routes take the same rail, so the two pins get one
+     * voltage. The VPP range and the VID range of the parts with MARGIN MODE
+     * touch at one value only, so no rail voltage is correct for both pins. */
+    if (rule == "margin") {
+        return "A9 and the VPP pin get the same rail, and no one voltage is in the VPP range and the VID range";
+    }
     return "";
 }
 
