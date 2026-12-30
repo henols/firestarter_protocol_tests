@@ -133,6 +133,20 @@ Outcome check_read(Chip& chip, const Target& t, const std::string& cite, const E
     return out;
 }
 
+void check_next_read(Chip& chip, const Target& t, const std::string& cite) {
+    const Outcome out = programmer().run(next_command(t, OP_READ), {});
+    check(chip, out, Expect().source(cite));
+    const std::vector<uint8_t>& mem = *chip.memory();
+    size_t wrong = out.data.size() == mem.size() ? 0 : mem.size();
+    for (size_t a = 0; a < mem.size() && out.data.size() == mem.size(); a++) {
+        wrong += out.data[a] != mem[a];
+    }
+    if (wrong) {
+        fail("next_read", cite, "the part is ready for the next command: a read gives its data",
+             std::to_string(wrong) + " of " + std::to_string(mem.size()) + " bytes of the next read are wrong");
+    }
+}
+
 Outcome check_erase(Chip& chip, const Target& t, uint8_t fill, const Expect& e, uint32_t start) {
     std::vector<uint8_t>& mem = *chip.mutable_memory();
     std::fill(mem.begin(), mem.end(), fill);
@@ -148,17 +162,31 @@ Outcome check_erase(Chip& chip, const Target& t, uint8_t fill, const Expect& e, 
                  std::to_string(left) + " bytes are not FFh; the byte at " + hex(a, 5) + "h is " + hex(mem[a]) + "h");
         }
     }
+    if (!out.failed) {
+        check_next_read(chip, t, e.cite);
+    }
     return out;
 }
 
 Outcome check_command(Chip& chip, const Target& t, Operation op, const Expect& e) {
-    return run_checked(chip, t, first_command(chip, t, op), e);
+    const Outcome out = run_checked(chip, t, first_command(chip, t, op), e);
+    /* A RAM that loses its VCC after the command holds no data. */
+    if (!out.failed && op != OP_RAM_TEST) {
+        check_next_read(chip, t, e.cite);
+    }
+    return out;
 }
 
 Outcome check_chip_id(Chip& chip, const Target& t, uint16_t id, const Expect& e) {
+    std::vector<uint8_t>& mem = *chip.mutable_memory();
+    for (uint32_t a = 0; a < mem.size(); a++) {
+        mem[a] = address_pattern(a);
+    }
     Request c = first_command(chip, t, OP_CHIP_ID);
     c.chip_id = id;
-    return run_checked(chip, t, c, e);
+    const Outcome out = run_checked(chip, t, c, e);
+    check_next_read(chip, t, e.cite);
+    return out;
 }
 
 Outcome check_lock_status(Chip& chip, const Target& t, const Expect& e) {
@@ -166,6 +194,7 @@ Outcome check_lock_status(Chip& chip, const Target& t, const Expect& e) {
     if (e.data && !out.has_lock_status) {
         fail("result", e.cite, "the programmer sends the lock status", "it sent no lock status");
     }
+    check_next_read(chip, t, e.cite);
     return out;
 }
 

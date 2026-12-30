@@ -641,6 +641,8 @@ public:
                      s.cite_erase);
             }
         }
+        /* The erase algorithm is over: the next read is a normal read. */
+        erases_pending_verify = false;
     }
 
     uint32_t page = 0; /* the page register (page_size parts) */

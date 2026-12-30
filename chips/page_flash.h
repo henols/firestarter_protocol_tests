@@ -545,7 +545,9 @@ private:
         }
         phase = CYCLE;
         write_cycles++;
-        cycle_end = t + length;
+        /* tWC runs from the last /WE rise (AT29C256.pdf p.7 Program Cycle
+         * Waveforms). */
+        cycle_end = last_strobe_end + length;
     }
 
     void store_page(uint64_t t) {

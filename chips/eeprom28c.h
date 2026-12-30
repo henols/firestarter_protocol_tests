@@ -774,7 +774,8 @@ private:
         pending_enable = pending_disable = pending_erase = false;
         seq.clear();
         buffer.clear();
-        cycle_end = t + length;
+        /* tWC runs from the last /WE rise (AT28C256.pdf p.15 6.9). */
+        cycle_end = last_strobe_end + length;
         if (s.has_rdy_busy) {
             check_rdy_busy(t);
         }

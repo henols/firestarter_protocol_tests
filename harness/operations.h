@@ -87,6 +87,11 @@ Outcome check_write(Chip& chip, const Target& t, uint32_t start, uint32_t len, c
  * read row of the mode table. */
 Outcome check_read(Chip& chip, const Target& t, const std::string& cite, const Expect& e = Expect());
 
+/* The next command after a command: a read gives the data of the part. It does
+ * not when the command left the part busy or in a mode such as Software ID.
+ * The checks of erase, chip ID, lock status and SDP commands make this read. */
+void check_next_read(Chip& chip, const Target& t, const std::string& cite);
+
 /* Erase from `start`. The part holds `fill` in every byte. After a pass every
  * byte is FFh. A test that erases one sector gives no_data() and checks the
  * bytes itself. */

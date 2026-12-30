@@ -940,8 +940,8 @@ static void xicor_byte_leaves_the_page(const Eeprom28Spec& spec) {
 static void xicor_write_cycle_is_10_ms(const Eeprom28Spec& spec) {
     Bench b(spec);
     b.byte(0x0040, 0x80);
-    b.d.wait(b.s.t_blc_us + 9990);
-    TEST_ASSERT_FALSE_MESSAGE(b.c.idle(b.d.t), "the cycle is still running at 9990 us after tBLC");
+    b.d.wait(9990);
+    TEST_ASSERT_FALSE_MESSAGE(b.c.idle(b.d.t), "the cycle is still running at 9990 us after the last byte");
     b.d.wait(10);
     TEST_ASSERT_TRUE_MESSAGE(b.c.idle(b.d.t), "the cycle is over at tWC = 10 ms");
     TEST_ASSERT_EQUAL_HEX8(0x80, b.c.mem[0x0040]);
@@ -993,12 +993,12 @@ static void atmel_page32_write(const Eeprom28Spec& spec) {
     ASSERT_CLEAN(b.c);
 }
 
-/* p.6: the load ends 150 us after the first byte; the write cycle is 2 ms. */
+/* p.6: the write cycle is 2 ms from the last byte. */
 static void atmel_page32_cycle_is_2_ms(const Eeprom28Spec& spec) {
     Bench b(spec);
     b.byte(0x0040, 0x80);
-    b.d.wait(b.s.t_blc_us + 1990);
-    TEST_ASSERT_FALSE_MESSAGE(b.c.idle(b.d.t), "the cycle is still running at 1990 us after the load");
+    b.d.wait(1990);
+    TEST_ASSERT_FALSE_MESSAGE(b.c.idle(b.d.t), "the cycle is still running at 1990 us after the last byte");
     b.d.wait(10);
     TEST_ASSERT_TRUE_MESSAGE(b.c.idle(b.d.t), "the cycle is over at tWC = 2 ms");
     TEST_ASSERT_EQUAL_HEX8(0x80, b.c.mem[0x0040]);

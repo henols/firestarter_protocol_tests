@@ -21,7 +21,7 @@ Target target(const Part& p, const Eeprom28Spec& spec) {
 /* The part ends its own write cycle: tBLC with no byte load starts it, and it
  * lasts tWC. The state of the SDP changes at its end. */
 void after_the_write_cycle(Eeprom28& chip, const Eeprom28Spec& spec) {
-    elapse_us(spec.t_blc_us + spec.t_wc_us);
+    elapse_us(spec.t_wc_us);
     chip.idle(now_us());
 }
 
