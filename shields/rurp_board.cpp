@@ -58,8 +58,11 @@ std::string RurpBoard::limit(const std::string& rule) const {
      * part are on one data bus (henols/firestarter_fw
      * document/rurp_schematics_rev1.pdf and document/rurp_ctrl_reg_rev2.png).
      * A /PGM edge while /CE is low puts
-     * the latch byte on the data pins. A pulse that begins on /PGM therefore
-     * cannot keep tDS and tDH. This is true on every revision. */
+     * the latch byte on the data pins. A pulse that must begin on /PGM
+     * therefore cannot keep tDS and tDH. This is true on every revision. The
+     * chip gives other keys to a pulse that can begin on /CE (tCES_overlap)
+     * and to an erase pulse with the data pins at X (tCES_pins_any). A
+     * firmware can begin those on /PGM, so they are not limits. */
     if (rule == "tCES") {
         return "/PGM is a latch bit: a /PGM edge while /CE is low puts the latch byte on the data pins, "
                "so no pulse can begin on /PGM and keep tDS and tDH";

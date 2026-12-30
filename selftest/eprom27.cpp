@@ -733,6 +733,20 @@ void test_m27c1001_p_too_soon_after_e(void) {
     ASSERT_ONLY_RULE(b.c, "tCES", "M27C1001.pdf p.17");
 }
 
+/* An overlap part (pgm_overlap) gets its own key for tCES. The RURP shield
+ * reports tCES as a limit, and this key must stay a failure. */
+void test_overlap_p_too_soon_after_e(void) {
+    EpromSpec s = m27c1001();
+    s.pgm_overlap = true;
+    Bench b(s);
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.wait(2);
+    PTimes p = M1001;
+    p.ces_us = 1;
+    p_pulse(b.d, 0x10, 0x00, p);
+    ASSERT_ONLY_RULE(b.c, "tCES_overlap", "M27C1001.pdf p.17");
+}
+
 void test_m27c1001_verify_with_vpp_off(void) {
     Bench b(m27c1001());
     presto_ii(b.d, 0x100, DATA, 2, false);
@@ -1468,6 +1482,7 @@ void run_eprom27_tests(void) {
     RUN_TEST(test_m27c1001_read_with_vpp_at_vcc_or_vss);
     RUN_TEST(test_m27c1001_pulse_on_e_with_p_already_low);
     RUN_TEST(test_m27c1001_p_too_soon_after_e);
+    RUN_TEST(test_overlap_p_too_soon_after_e);
     RUN_TEST(test_m27c1001_verify_with_vpp_off);
     RUN_TEST(test_m27c1001_program_inhibit);
     RUN_TEST(test_m27c1001_signature);

@@ -66,8 +66,13 @@ can give the right one (`Board::limit()`). There are two such cases now:
   the high voltage for the identifier (`id_vpp`).
 - On every revision, /PGM is a latch bit, and the latches share the data bus
   with the part. A /PGM edge while /CE is low puts the latch byte on the data
-  pins. A pulse that begins on /PGM therefore cannot keep tDS and tDH, so
-  `tCES` is a limit.
+  pins. A pulse that must begin on /PGM therefore cannot keep tDS and tDH, so
+  `tCES` is a limit. `tDS` and `tDH` stay failures. The limit does not cover
+  two pulse kinds, because a firmware can begin them on /PGM:
+  - a pulse of an overlap part, which can also begin on /CE
+    (`pgm_overlap`, key `tCES_overlap`);
+  - an erase pulse with the address and data pins at X
+    (`erase_pins_any`, key `tCES_pins_any`).
 
 A test that breaks only such rules is LIMITED.
 
