@@ -1,0 +1,401 @@
+/*
+ * The adapter to henols/firestarter_fw on the RURP shield. It supplies the
+ * board functions under the handlers from the virtual shield, and runs a
+ * command the way firestarter.cpp loop() does. The shield register code of the
+ * firmware (rurp_register_utils.h) is under test, so it is the real one.
+ */
+
+#include <Arduino.h>
+#include <ArduinoFake.h>
+
+#include <algorithm>
+
+#include "eprom_operations.h"
+#include "firestarter.h"
+#include "memory.h"
+#include "messages.h"
+#include "operation_utils.h"
+#include "rurp_register_utils.h"
+#include "rurp_vpp.h"
+extern "C" {
+#include "rurp_voltage_math.h"
+}
+
+#include "../../harness/programmer.h"
+#include "../../shields/rurp_board.h"
+#include "../../socket/socket.h"
+#include "rows.h"
+
+/* ---- The board under the firmware ---------------------------------------- */
+
+namespace {
+
+/* The latch-enable and strobe pins of the board. */
+uint8_t latch_of(uint8_t pin) {
+    switch (pin) {
+        case LEAST_SIGNIFICANT_BYTE: return ds::RurpBoard::LATCH_LSB;
+        case MOST_SIGNIFICANT_BYTE: return ds::RurpBoard::LATCH_MSB;
+        case CONTROL_REGISTER: return ds::RurpBoard::LATCH_CONTROL;
+        default: return 0;
+    }
+}
+
+/* A calibrated board: 1019 mV is a plausible bandgap, not the nominal value,
+ * which makes the firmware warn. The revision comes from the shield. */
+rurp_configuration_t g_config = {CONFIG_VERSION, VALUE_R1, VALUE_R2, 0, 1019};
+
+/* Serial.write() of the firmware. */
+std::vector<uint8_t> g_serial;
+size_t g_ack = 0;
+
+/* The revision that the firmware reads. The revisions of one shield profile
+ * have the same nets and the firmware treats them alike, except Rev 0: it has
+ * no VPP measurement, so the firmware refuses some commands on it. */
+uint8_t revision_of(ds::Shield shield) {
+    switch (shield) {
+        case ds::SHIELD_REV_0_1: return REVISION_1;
+        case ds::SHIELD_REV_2_0: return REVISION_2_0;
+        default: return REVISION_2_2;
+    }
+}
+
+/* The shield of the test that runs. */
+ds::RurpBoard* g_shield = nullptr;
+
+/* The state that the firmware has after a power-on, on this shield. */
+void power_on() {
+    g_config.hardware_revision = revision_of(g_shield->map().shield);
+    lsb_address = 0;
+    msb_address = 0;
+    control_register = 0;
+    regulator_off_ms = 0;
+}
+
+}  // namespace
+
+extern "C" {
+
+void rurp_write_data_buffer(uint8_t data) { g_shield->drive_data(data); }
+void rurp_set_data_output() { g_shield->drive_data_last(); }
+void rurp_set_data_input() { g_shield->release_data(); }
+uint8_t rurp_read_data_buffer() { return ds::sample_data(); }
+uint16_t rurp_read_voltage_mv() { return g_shield->measure_rail_mv(); }
+
+void rurp_set_control_pin(uint8_t pin, uint8_t state) {
+    if (const uint8_t latch = latch_of(pin)) {
+        g_shield->latch_enable(latch, state != 0);
+    } else if (pin == OUTPUT_ENABLE) {
+        g_shield->set_oe(state != 0);
+    } else if (pin == CHIP_ENABLE) {
+        g_shield->set_ce(state != 0);
+    }
+}
+
+uint16_t rurp_read_vcc_mv() { return 5000; }
+long rurp_get_bandgap_adc_reading() { return 0; }
+uint8_t rurp_user_button_pressed() { return 0; }
+void rurp_watchdog_start() {}
+void rurp_watchdog_reset() {}
+void rurp_board_setup() {}
+void rurp_load_config() {}
+void rurp_save_config(rurp_configuration_t*) {}
+void rurp_validate_config(rurp_configuration_t*) {}
+rurp_configuration_t* rurp_get_config() { return &g_config; }
+bool rurp_serial_port_host_gone() { return false; }
+void op_reset_timeout() {}
+
+/* The operator set the voltage with the potentiometer. */
+rurp_vpp_control_mode_t rurp_vpp_control_mode(void) { return RURP_VPP_CONTROL_MANUAL; }
+rurp_vpp_result_t rurp_set_vpp_target_mv(uint16_t, uint16_t, uint16_t) { return RURP_VPP_MANUAL_ADJUSTMENT_REQUIRED; }
+void rurp_disable_vpp_control(void) {}
+
+}  // extern "C"
+
+/* ArduinoFake declares this operator and does not define it. */
+Serial_::operator bool() { return true; }
+
+namespace {
+
+/* delay(), delayMicroseconds(), millis() and micros() use the socket clock.
+ * A fakeit stub would record each call, and the polling loops of an erase
+ * make millions of calls. */
+struct SocketClock : FunctionFake {
+    static FunctionFake& m() { return getArduinoFakeContext()->Mocks->Function.get(); }
+
+    unsigned long millis(void) override { return (unsigned long)(ds::now_us() / 1000ULL); }
+    unsigned long micros(void) override { return (unsigned long)ds::now_us(); }
+    void delay(unsigned long ms) override { ds::elapse_us((uint64_t)ms * 1000ULL); }
+    void delayMicroseconds(unsigned int us) override { ds::elapse_us(us); }
+
+    void init(void) override { m().init(); }
+    void loop(void) override { m().loop(); }
+    void setup(void) override { m().setup(); }
+    void pinMode(uint8_t p, uint8_t v) override { m().pinMode(p, v); }
+    void digitalWrite(uint8_t p, uint8_t v) override { m().digitalWrite(p, v); }
+    int digitalRead(uint8_t p) override { return m().digitalRead(p); }
+    int analogRead(uint8_t p) override { return m().analogRead(p); }
+    void analogReference(uint8_t v) override { m().analogReference(v); }
+    void analogWrite(uint8_t p, int v) override { m().analogWrite(p, v); }
+    unsigned long pulseIn(uint8_t p, uint8_t s, unsigned long t) override { return m().pulseIn(p, s, t); }
+    unsigned long pulseInLong(uint8_t p, uint8_t s, unsigned long t) override { return m().pulseInLong(p, s, t); }
+    void shiftOut(uint8_t d, uint8_t c, uint8_t o, uint8_t v) override { m().shiftOut(d, c, o, v); }
+    uint8_t shiftIn(uint8_t d, uint8_t c, uint8_t o) override { return m().shiftIn(d, c, o); }
+    void detachInterrupt(uint8_t i) override { m().detachInterrupt(i); }
+    void attachInterrupt(uint8_t i, void (*f)(void), int mode) override { m().attachInterrupt(i, f, mode); }
+    void cli() override { m().cli(); }
+    void sei() override { m().sei(); }
+    void tone(uint8_t p, unsigned int f, unsigned long d) override { m().tone(p, f, d); }
+    void noTone(uint8_t p) override { m().noTone(p); }
+    long random(long a) override { return m().random(a); }
+    long random(long a, long b) override { return m().random(a, b); }
+    void randomSeed(unsigned long s) override { m().randomSeed(s); }
+    long map(long x, long a, long b, long c, long d) override { return m().map(x, a, b, c, d); }
+    void yield() override { m().yield(); }
+};
+
+/* One frame of the firmware: 4 bytes magic, 2 bytes length (big-endian: the
+ * id, the params and the crc), the id, the params, the crc, 1 anchor byte. */
+struct Frame {
+    uint8_t id;
+    std::vector<uint8_t> params;
+};
+
+std::vector<Frame> frames() {
+    std::vector<Frame> out;
+    size_t at = 0;
+    while (at + 7 <= g_serial.size()) {
+        const size_t length = ((size_t)g_serial[at + 4] << 8) | g_serial[at + 5];
+        const size_t size = 4 + 2 + length + 1;
+        if (length < 2 || at + size > g_serial.size()) {
+            break;
+        }
+        const auto params = g_serial.begin() + (long)at + 7;
+        out.push_back(Frame{g_serial[at + 6], std::vector<uint8_t>(params, params + (long)length - 2)});
+        at += size;
+    }
+    return out;
+}
+
+uint8_t command_of(ds::Operation op) {
+    switch (op) {
+        case ds::OP_READ: return CMD_READ;
+        case ds::OP_WRITE: return CMD_WRITE;
+        case ds::OP_ERASE: return CMD_ERASE;
+        case ds::OP_CHIP_ID: return CMD_CHECK_CHIP_ID;
+        case ds::OP_LOCK_STATUS: return CMD_LOCK_STATUS;
+        case ds::OP_SDP_LOCK: return CMD_SDP_LOCK;
+        case ds::OP_SDP_UNLOCK: return CMD_SDP_UNLOCK;
+        default: return CMD_RAM_TEST;
+    }
+}
+
+/* The pin map with the fields that apply_memory() in command_decoder.c
+ * derives: matching_lines is the count of leading lines that map An to bus
+ * line n. */
+bus_config_t bus_config_of(const ds::firestarter::BusMap& map) {
+    bus_config_t bus;
+    memset(&bus, 0, sizeof(bus));
+    static_assert(ADDRESS_LINES_SIZE == ds::firestarter::kMaxAddressLines, "BusMap has the size of bus_config_t");
+    memcpy(bus.address_lines, map.address_lines, sizeof(bus.address_lines));
+    bus.rw_line = map.rw_line;
+    bus.vpp_line = map.vpp_line;
+    bus.static_high_mask = map.static_high_mask;
+    uint8_t count = 0;
+    while (count < ADDRESS_LINES_SIZE && bus.address_lines[count] != 0xFF) {
+        bus.address_mask |= (uint32_t)1 << bus.address_lines[count];
+        if (bus.matching_lines == count && bus.address_lines[count] == count) {
+            bus.matching_lines = (uint8_t)(count + 1);
+        }
+        count++;
+    }
+    if (count == 0) {
+        bus.address_mask = 0xFFFF;
+    }
+    return bus;
+}
+
+/* One pass of the command switch of firestarter.cpp loop() for a command
+ * without data frames. Returns true when the command is finished. */
+bool dispatch(firestarter_handle_t* h) {
+    h->response_code = RESPONSE_CODE_OK;
+    switch (h->cmd) {
+        case CMD_READ: return eprom_read(h);
+        case CMD_ERASE: return eprom_erase(h);
+        case CMD_CHECK_CHIP_ID: return eprom_check_chip_id(h);
+        default: return op_execute_simple_operation(h);
+    }
+}
+
+/* The INIT step, the MAIN step for each block, the END step. An ERROR stops
+ * it. The data frames of the host are not simulated: eprom_write() has no
+ * gate of its own. */
+void write_blocks(firestarter_handle_t* h, uint32_t start, const std::vector<uint8_t>& data) {
+    const auto failed = [h]() { return h->response_code == RESPONSE_CODE_ERROR; };
+    if (h->firestarter_operation_init) {
+        h->firestarter_operation_init(h);
+    }
+    for (size_t at = 0; h->firestarter_operation_main && at < data.size() && !failed(); at += DATA_BUFFER_SIZE) {
+        const size_t n = std::min<size_t>(data.size() - at, DATA_BUFFER_SIZE);
+        h->address = start + (uint32_t)at;
+        h->data_size = (uint32_t)n;
+        memcpy(h->data_buffer, data.data() + at, n);
+        h->firestarter_operation_main(h);
+    }
+    if (!failed() && h->firestarter_operation_end) {
+        h->firestarter_operation_end(h);
+    }
+}
+
+/* What command_done() in firestarter.cpp does to the shield. */
+void command_done() {
+    rurp_chip_disable();
+    rurp_write_to_register(CONTROL_REGISTER, 0x00);
+    rurp_write_to_register(LEAST_SIGNIFICANT_BYTE, 0x00);
+    rurp_write_to_register(MOST_SIGNIFICANT_BYTE, 0x00);
+}
+
+/* A liveness limit of the harness, not a datasheet rule. */
+const uint32_t kMaxPasses = 1000000;
+
+}  // namespace
+
+namespace ds {
+namespace firestarter {
+namespace {
+
+const Row* find(const std::string& chip) {
+    for (const Row& row : kRows) {
+        if (chip == row.name) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
+
+const char* handler_file(uint8_t protocol) {
+    switch (protocol) {
+        case P05_PAGE_FLASH: return "src/proms/flash_5v_page.cpp";
+        case P06_NOR_FLASH: return "src/proms/flash_nor_unlock.cpp";
+        case P07_EPROM_28PIN:
+        case P08_EPROM_32PIN:
+        case P0B_EPROM_24PIN: return "src/proms/eprom.cpp";
+        case P0D_EEPROM_28C: return "src/proms/eeprom_28c.cpp";
+        case P10_INTEL_FLASH: return "src/proms/flash_intel.cpp";
+        default: return "src/proms/sram.cpp";
+    }
+}
+
+class Firestarter : public Programmer {
+public:
+    std::vector<Board*> boards() override {
+        static RurpBoard boards[kShieldCount] = {RurpBoard(kShields[0]), RurpBoard(kShields[1]),
+                                                 RurpBoard(kShields[2])};
+        return {&boards[0], &boards[1], &boards[2]};
+    }
+
+    bool supports(const std::string& chip, ChipSupport* support) override {
+        const Row* row = find(chip);
+        if (row) {
+            support->protocol = row->protocol;
+            support->handler = handler_file(row->protocol);
+        }
+        return row != nullptr;
+    }
+
+    void reset(Board& board) override;
+    Outcome run(const Request& request, const std::vector<uint8_t>& data) override;
+};
+
+void Firestarter::reset(Board& board) {
+    g_shield = static_cast<RurpBoard*>(&board);
+    power_on();
+    using namespace fakeit;
+    static SocketClock clock;
+    ArduinoFakeReset();
+    getArduinoFakeContext()->Instances->Function = &clock;
+    g_serial.clear();
+    g_ack = 0;
+    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(uint8_t))).AlwaysDo([](uint8_t b) -> size_t {
+        g_serial.push_back(b);
+        return 1;
+    });
+    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(const uint8_t*, size_t)))
+        .AlwaysDo([](const uint8_t* data, size_t count) -> size_t {
+            g_serial.insert(g_serial.end(), data, data + count);
+            return count;
+        });
+    When(Method(ArduinoFake(Serial), flush)).AlwaysReturn();
+    /* The host answers "OK" each time that the firmware waits for it. */
+    When(Method(ArduinoFake(Serial), available)).AlwaysReturn(2);
+    When(Method(ArduinoFake(Serial), peek)).AlwaysDo([]() { return (int)"OK"[g_ack % 2]; });
+    When(Method(ArduinoFake(Serial), read)).AlwaysDo([]() { return (int)"OK"[g_ack++ % 2]; });
+}
+
+Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& data) {
+    const Row* row = find(request.chip);
+    if (!row) {
+        throw Unsupported{"the chip database has no row for " + request.chip};
+    }
+    const uint16_t options = (uint16_t)((request.op == OP_ERASE ? row->erase_options : row->options) |
+                                        (request.skip_sdp_unlock ? OPT_SKIP_SDP_UNLOCK : 0));
+    static firestarter_handle_t handle;
+    firestarter_handle_t* h = &handle;
+    memset(h, 0, sizeof(*h));
+    h->protocol = row->protocol;
+    h->cmd = command_of(request.op);
+    h->pins = row->pins.pins;
+    h->mem_size = row->pins.size;
+    h->bus_config = bus_config_of(row->pins.bus);
+    h->ctrl_flags = (uint16_t)(((options & OPT_CAN_ERASE) ? FLAG_CAN_ERASE : 0) |
+                               ((options & OPT_SKIP_SDP_UNLOCK) ? FLAG_SKIP_SDP_UNLOCK : 0) |
+                               ((options & OPT_UNLOCK_555) ? FLAG_UNLOCK_555 : 0));
+    h->vpp_mv = row->vpp_mv;
+    h->pulse_delay = row->pulse_us;
+    h->page_size = row->page_size;
+    h->chip_id = request.chip_id;
+    h->address = request.start;
+    h->response_code = RESPONSE_CODE_OK;
+    g_shield->start_command(row->vpp_mv);
+    g_serial.clear();
+
+    Outcome out;
+    configure_memory(h);
+    if (h->response_code != RESPONSE_CODE_ERROR) {
+        if (request.op == OP_WRITE) {
+            write_blocks(h, request.start, data);
+        } else {
+            h->address = request.start;
+            out.finished = false;
+            for (uint32_t pass = 0; pass < kMaxPasses && !out.finished; pass++) {
+                out.finished = dispatch(h);
+            }
+        }
+    }
+    out.failed = h->response_code == RESPONSE_CODE_ERROR || !out.finished;
+    if (attached()) {
+        attached()->finish(now_us());
+    }
+    command_done();
+
+    for (const Frame& f : frames()) {
+        out.messages.push_back(f.id);
+        if (f.id == MSG_DATA_CHUNK) {
+            out.data.insert(out.data.end(), f.params.begin(), f.params.end());
+        } else if (f.id == MSG_DATA_PROTECTION_STATUS && f.params.size() >= 2 && !out.has_lock_status) {
+            out.has_lock_status = true;
+            out.lock_raw = f.params[0];
+            out.lock_decoded = f.params[1];
+        }
+    }
+    return out;
+}
+
+}  // namespace
+}  // namespace firestarter
+
+Programmer& programmer() {
+    static firestarter::Firestarter instance;
+    return instance;
+}
+
+}  // namespace ds

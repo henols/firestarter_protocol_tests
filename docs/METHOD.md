@@ -1,0 +1,88 @@
+# Method
+
+## Rules
+
+- A datasheet rule is a hard rule. Do not change a test or a model to make a
+  firmware pass.
+- Each value in `chips/` cites its datasheet file and page. The file names are
+  those of `datasheets/` in `henols/firestarter_app`.
+- When a model and the truth table of the datasheet differ, the model is wrong.
+- A test cannot switch a rule off, and there is no list of known failures.
+
+## What runs
+
+`ptest` compiles the real handlers of the firmware checkout for the computer.
+The adapter replaces only the board functions below them. The shield register
+code of the firmware is under test, so it is the real one.
+
+One command goes through the parts in this order:
+
+1. The test asks the programmer for an operation on a chip, by name.
+2. The adapter finds the database row and calls the handler.
+3. The handler writes the latches and the control pins of the virtual shield.
+4. The shield gives the level of each socket pin.
+5. The socket finds the pins of the chip with the pinout of its datasheet. A
+   wrong pin map in the database thus gives wrong data.
+6. The model checks each signal change and answers a read.
+7. The test compares the memory of the chip and the result of the command with
+   the expected ones.
+
+## Voltages
+
+The tests check signals, not voltages. Each voltage is always correct.
+
+A pin of a chip has one of three states: `LOGIC_LOW`, `LOGIC_HIGH` and
+`HIGH_VOLTAGE`. `HIGH_VOLTAGE` is the voltage that the datasheet gives for that
+pin in that mode: VPP, VPPH, VPE, VID, VH or VHH.
+
+The RURP shield can make a high voltage in two ways: VPP through a drop
+resistor, and VPE without it. The firmware can use VPE as VPP to reach a higher
+voltage. For the chip there is no difference. `RurpBoard::put_rail()` is the
+only place that knows the two ways, and it gives `HIGH_VOLTAGE` for both.
+
+The models still check on which pin the high voltage is, when it comes and
+goes, and that no pin gets it that must not have it.
+
+The tests cannot find a wrong voltage. They cannot find that a shield has one
+rail for two pins that need different voltages at the same time.
+
+## Time
+
+The clock is virtual. The delays of the firmware advance it, and each read of
+the data bus takes 1 us. Code takes no time. So the clock is always earlier
+than the time on a real board:
+
+- The models can check each minimum time: a pulse width, a setup time, a hold
+  time, a recovery time.
+- They cannot check a maximum time that depends on the speed of the
+  microcontroller, such as the byte-load time of a page write.
+
+## Limits of a shield
+
+A chip reports only which signal is wrong. The board decides if any firmware
+can give the right one (`Board::limit()`). There is one such case now: on
+Rev 2.x, VPP on pin 1 of a 32-pin EPROM cannot be at VCC while A9 has the
+high voltage for the identifier. A test that breaks only such rules is LIMITED.
+
+## Shields
+
+| Profile | Boards | Differences |
+|---|---|---|
+| `rev0-1` | Rev 0, Rev 1 | A16 and the drop resistor share Q0. Jumpers give VCC. |
+| `rev2.0-2.1` | Rev 2.0, Rev 2.1 | A17 and A13 switch VCC of 28-pin and 24-pin chips. VPP reaches socket pins 1, 3 and 24. |
+| `rev2.2-2.3` | Rev 2.2, Rev 2.3 | As Rev 2.0, and VPP also reaches socket pin 25 (the VPP pin of a 2716). |
+
+The firmware refuses each operation with a high voltage on Rev 0. The profile
+`rev0-1` therefore runs the firmware as Rev 1.
+
+## Self-tests
+
+`./ptest selftest` runs these checks with no firmware:
+
+- The layers are separate (`tools/check_layers.py`).
+- Each rule that a baseline chip can break has a negative self-test
+  (`tools/check_rules.py`). The rules of features that no baseline chip has are
+  in a list there.
+- Each row of the truth table of each chip runs through its model.
+- A correct waveform breaks no rule.
+- The bench adapter reads each chip.

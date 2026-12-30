@@ -1,0 +1,45 @@
+name: Test a firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of henols/firestarter_fw
+        default: main
+        required: true
+      what:
+        description: all, or a protocol such as 0x07
+        default: all
+        required: true
+      operation:
+        description: One operation, for example write (empty for every operation)
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  protocols:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: henols/firestarter_fw
+          ref: ${{ inputs.ref }}
+          path: build/firestarter_fw
+          fetch-depth: 0
+      - name: Run the tests
+        env:
+          WHAT: ${{ inputs.what }}
+          OPERATION: ${{ inputs.operation }}
+        run: ./ptest "$WHAT" ${OPERATION:+"$OPERATION"} --fw build/firestarter_fw
+      - name: Show the grid
+        if: always()
+        run: if [ -f report/report.md ]; then sed '/^## /,$d' report/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: report/

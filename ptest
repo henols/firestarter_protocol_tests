@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Tests a programmer firmware from outside, against datasheet models of chips.
+
+  ./ptest all                 every operation of every protocol, on every shield
+  ./ptest 0x07                every operation of one protocol
+  ./ptest 0x07 write          one operation of one protocol
+  ./ptest list                the tests, without running them
+  ./ptest selftest            the tests of the test bench itself (needs no firmware)
+
+The exit code is 0 when no datasheet rule is broken, 1 when a test fails, and
+2 when the tests cannot run.
+"""
+
+import argparse
+import collections
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import venv
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STATES = ("FAIL", "LIMITED", "UNSUPPORTED", "PASS")
+OPERATIONS = ("read", "write", "erase", "chip_id", "lock_status", "sdp_lock", "sdp_unlock", "ram_test")
+TIMEOUT_S = 600
+
+
+class Stop(Exception):
+    """The tests cannot run."""
+
+
+def run(command, **options):
+    return subprocess.run([str(c) for c in command], text=True, capture_output=True, **options)
+
+
+# ---- The build --------------------------------------------------------------
+
+
+def find_tools():
+    """cmake and ninja from PATH, else from a Python environment in build/tools."""
+    cmake, ninja = shutil.which("cmake"), shutil.which("ninja")
+    if cmake:
+        return cmake, ninja
+    bin_dir = ROOT / "build/tools" / ("Scripts" if os.name == "nt" else "bin")
+    if not (bin_dir / "cmake").exists():
+        print("cmake is not installed: getting it into build/tools", file=sys.stderr)
+        venv.create(ROOT / "build/tools", with_pip=True)
+        done = run([bin_dir / "python", "-m", "pip", "install", "--quiet", "cmake>=3.20", "ninja"])
+        if done.returncode:
+            raise Stop("could not install cmake:\n" + done.stderr)
+    return bin_dir / "cmake", bin_dir / "ninja"
+
+
+def build(fw, targets):
+    cmake, ninja = find_tools()
+    name = "bench" if fw is None else "fw-" + hashlib.sha256(str(fw).encode()).hexdigest()[:8]
+    directory = ROOT / "build" / name
+    configure = [cmake, "-S", ROOT, "-B", directory, f"-DFIRESTARTER_FW={fw or ''}"]
+    if ninja and not (directory / "CMakeCache.txt").exists():
+        configure += ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"]
+    print("building ...", file=sys.stderr)
+    for command in (configure, [cmake, "--build", directory, "--parallel", os.cpu_count() or 1, "--target", *targets]):
+        done = run(command)
+        if done.returncode:
+            raise Stop("the build failed:\n" + (done.stdout + done.stderr)[-6000:])
+    return directory
+
+
+# ---- The run ----------------------------------------------------------------
+
+
+def events(text):
+    for line in text.splitlines():
+        if line.startswith("{"):
+            try:
+                yield json.loads(line)
+            except ValueError:
+                pass  # the last line of a program that crashed
+
+
+def key(test):
+    return test["protocol"], test["operation"], test["chip"], test["test"], test["shield"]
+
+
+def broken(test, handler, reason):
+    """The result of a test that never ended."""
+    failure = {"rule": "crash", "datasheet": "", "expected": "the command ends", "actual": reason, "limit": "",
+               "time_us": 0, "bus_cycles": []}
+    fields = {k: test[k] for k in ("protocol", "operation", "chip", "test", "shield")}
+    return {**fields, "state": "FAIL", "reason": reason, "handler": handler, "failures": [failure], "limits": [],
+            "messages": []}
+
+
+def run_part(program, protocol, shield, options, expected):
+    """Runs the tests of one protocol on one shield. A crash ends only the test
+    that crashed: the tests after it run chip by chip."""
+    command = [program, "--protocol", protocol, "--shield", shield, *options]
+    try:
+        done = run(command, timeout=TIMEOUT_S)
+        output, ended = done.stdout, "" if done.returncode == 0 else f"the program ended with code {done.returncode}"
+    except subprocess.TimeoutExpired as e:
+        output = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+        ended = f"the test did not end in {TIMEOUT_S} s"
+    results, open_test = {}, None
+    for event in events(output):
+        if event["event"] == "start":
+            open_test = event
+        elif event["event"] == "result":
+            results[key(event)] = event
+            open_test = None
+    if open_test:
+        results[key(open_test)] = broken(open_test, "", ended)
+    for test in expected:
+        if key(test) not in results:
+            results[key(test)] = broken(test, "", f"not run: {ended or 'the program gave no result'}")
+    return list(results.values())
+
+
+def run_tests(program, options, jobs):
+    listed = run([program, "--list", *options])
+    tests = list(events(listed.stdout))
+    if listed.returncode or not tests:
+        raise Stop("no test matches\n" + listed.stderr)
+    parts = collections.defaultdict(list)
+    for test in tests:
+        parts[test["protocol"], test["shield"]].append(test)
+    rest = list(options)
+    for name in ("--protocol", "--shield"):
+        if name in rest:
+            del rest[rest.index(name):rest.index(name) + 2]
+    results = []
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        futures = [pool.submit(run_part, program, p, s, rest, expected) for (p, s), expected in parts.items()]
+        for i, future in enumerate(concurrent.futures.as_completed(futures), 1):
+            results += future.result()
+            if sys.stderr.isatty():
+                print(f"\r{i} of {len(futures)} parts", end="\n" if i == len(futures) else "", file=sys.stderr)
+    order = {key(t): i for i, t in enumerate(tests)}
+    return sorted(results, key=lambda r: (r["protocol"], OPERATIONS.index(r["operation"]), order.get(key(r), 0)))
+
+
+# ---- The reports ------------------------------------------------------------
+
+
+def git_state(path):
+    commit = run(["git", "-C", path, "rev-parse", "HEAD"])
+    if commit.returncode:
+        return {"commit": None, "describe": None, "changed": None}
+    status = run(["git", "-C", path, "status", "--porcelain", "--untracked-files=no"])
+    describe = run(["git", "-C", path, "describe", "--tags", "--always"])
+    return {"commit": commit.stdout.strip(), "describe": describe.stdout.strip(), "changed": bool(status.stdout.strip())}
+
+
+def message_names(fw):
+    """The names of the message ids that the firmware sends (include/messages.h)."""
+    header = Path(fw, "include/messages.h")
+    text = header.read_text() if header.is_file() else ""
+    return {int(m[2], 16): m[1] for m in re.finditer(r"#define\s+(MSG_\w+)\s+0x([0-9A-Fa-f]+)", text)}
+
+
+def grid(results):
+    shields = sorted({r["shield"] for r in results})
+    rows = collections.defaultdict(collections.Counter)
+    for r in results:
+        rows[r["protocol"], r["operation"]][r["shield"], r["state"]] += 1
+    table = [["protocol", "operation", *shields]]
+    for (protocol, operation), count in rows.items():
+        cells = []
+        for shield in shields:
+            total = sum(count[shield, s] for s in STATES)
+            worst = next(s for s in STATES if count[shield, s]) if total else "-"
+            cells.append(f"{worst} {count[shield, worst]}/{total}" if total else "-")
+        table.append([protocol, operation, *cells])
+    return table
+
+
+def text_table(table):
+    width = [max(len(row[i]) for row in table) for i in range(len(table[0]))]
+    return "\n".join("  ".join(c.ljust(w) for c, w in zip(row, width)).rstrip() for row in table)
+
+
+def markdown_table(table):
+    lines = ["| " + " | ".join(row) + " |" for row in table]
+    return "\n".join([lines[0], "|" + "---|" * len(table[0]), *lines[1:]])
+
+
+def code(text):
+    return text.replace("|", "\\|")
+
+
+def markdown(report):
+    fw = report["firmware"]
+    out = ["# Protocol test report", "",
+           f"Firmware: `{fw['describe'] or fw['path']}`, commit `{fw['commit']}`"
+           + (" **with uncommitted changes**" if fw["changed"] else ""), "",
+           ", ".join(f"{report['summary'][s]} {s}" for s in STATES), "",
+           markdown_table(report["grid"]), "",
+           "A cell gives the worst state and its number of tests. FAIL: a datasheet rule is broken, or the result is "
+           "wrong. LIMITED: the only broken rules are rules that no firmware can meet on that shield. UNSUPPORTED: the "
+           "test cannot run on that shield.", ""]
+    for state, field, title in (("FAIL", "failures", "Failures"), ("LIMITED", "limits", "Limits of a shield")):
+        # One entry for the same finding on more than one shield.
+        found = {}
+        for r in report["results"]:
+            if r["state"] == state:
+                group = found.setdefault((r["protocol"], r["operation"], r["handler"]), {}).setdefault((r["chip"], r["test"]), {})
+                for f in r[field]:
+                    entry = group.setdefault((f["rule"], f["expected"], f["actual"]), {**f, "shields": [], "messages": r["message_names"]})
+                    entry["shields"].append(r["shield"])
+        if found:
+            out += [f"## {title}", ""]
+        for (protocol, operation, handler), tests in found.items():
+            out += [f"### {protocol} {operation}", "", f"Handler: `{handler}`", ""]
+            for (chip, test), findings in tests.items():
+                out += [f"#### {chip}: {test}", ""]
+                for f in findings.values():
+                    out.append(f"- **{f['rule']}** ({', '.join(f['shields'])})")
+                    out.append(f"  - Actual: {f['actual']}")
+                    if f["expected"]:
+                        out.append(f"  - Expected: {f['expected']}")
+                    if f["datasheet"]:
+                        out.append(f"  - Datasheet: {f['datasheet']}")
+                    if f["limit"]:
+                        out.append(f"  - Limit: {f['limit']}")
+                    out.append(f"  - Time: {f['time_us']} us")
+                    if f["bus_cycles"]:
+                        out += ["  - Last bus cycles:", "", "    ```text", *("    " + c for c in f["bus_cycles"]), "    ```", ""]
+                messages = next(iter(findings.values()))["messages"]
+                out += ([f"- Messages of the firmware: {', '.join(messages)}"] if messages else []) + [""]
+    skipped = {(r["protocol"], r["operation"], r["chip"], r["shield"]): r["reason"] for r in report["results"]
+               if r["state"] == "UNSUPPORTED"}
+    if skipped:
+        out += ["## Not supported", "", markdown_table([["protocol", "operation", "chip", "shield", "reason"]] +
+                                                       [[*k, code(v)] for k, v in skipped.items()]), ""]
+    return "\n".join(out)
+
+
+# ---- The commands -----------------------------------------------------------
+
+
+def selftest():
+    failed = False
+    for check in ("check_layers.py", "check_rules.py"):
+        done = run([sys.executable, ROOT / "tools" / check])
+        print(done.stdout + done.stderr, end="")
+        failed |= done.returncode != 0
+    directory = build(None, ["selftest", "bench_tests"])
+    done = run([directory / "selftest"])
+    print("\n".join(l for l in done.stdout.splitlines() if l.strip() and not l.endswith(":PASS")))
+    failed |= done.returncode != 0
+    bench = collections.Counter(e["state"] for e in events(run([directory / "bench_tests"]).stdout) if e["event"] == "result")
+    print("bench adapter:", ", ".join(f"{bench[s]} {s}" for s in STATES))
+    return 1 if failed or bench["FAIL"] or not bench["PASS"] else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("what", metavar="all|0xNN|list|selftest")
+    parser.add_argument("operation", nargs="?", choices=OPERATIONS)
+    parser.add_argument("--fw", type=Path, default=ROOT.parent / "firestarter_fw", help="the firmware checkout (default: %(default)s)")
+    parser.add_argument("--shield", choices=("rev0-1", "rev2.0-2.1", "rev2.2-2.3"), help="only this shield")
+    parser.add_argument("--chip", help="only this chip, for example W27C512")
+    parser.add_argument("--out", type=Path, default=ROOT / "report", help="the directory of the reports (default: %(default)s)")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="the number of parallel runs")
+    args = parser.parse_args()
+
+    if args.what == "selftest":
+        return selftest()
+    options = []
+    if args.what not in ("all", "list"):
+        try:
+            options += ["--protocol", f"0x{int(args.what, 16):02X}"]
+        except ValueError:
+            parser.error(f"{args.what!r} is not all, list, selftest or a protocol number such as 0x07")
+    for name in ("shield", "chip"):
+        if getattr(args, name):
+            options += [f"--{name}", getattr(args, name)]
+    if args.operation:
+        options += ["--op", args.operation]
+
+    fw = args.fw.resolve()
+    if not (fw / "src/proms").is_dir():
+        raise Stop(f"{fw} is not a checkout of firestarter_fw. Give its path with --fw.")
+    program = build(fw, ["protocol_tests"]) / "protocol_tests"
+    if args.what == "list":
+        tests = events(run([program, "--list", *options]).stdout)
+        print(text_table([["protocol", "operation", "chip", "test", "shield"], *(key(t) for t in tests)]))
+        return 0
+
+    results = run_tests(program, options, args.jobs)
+    names = message_names(fw)
+    for r in results:
+        r.pop("event", None)
+        r["message_names"] = [names.get(m, f"0x{m:02X}") for m in r["messages"]]
+    count = collections.Counter(r["state"] for r in results)
+    report = {"firmware": {"path": str(fw), **git_state(fw)}, "tests": git_state(ROOT), "command": sys.argv[1:],
+              "summary": {s: count[s] for s in STATES}, "grid": grid(results), "results": results}
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
+    (args.out / "report.md").write_text(markdown(report) + "\n")
+
+    print(text_table(report["grid"]))
+    print("\n" + ", ".join(f"{count[s]} {s}" for s in STATES))
+    print(f"report: {args.out / 'report.md'}")
+    return 1 if count["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Stop as stop:
+        print(f"ptest: {stop}", file=sys.stderr)
+        sys.exit(2)
