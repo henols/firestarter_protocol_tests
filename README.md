@@ -63,13 +63,13 @@ voltage. The shield translates the VPP and VPE routes to that one signal.
 
 ## Chips
 
-30 baseline chips cover the protocols, the packages and the typical sizes:
+31 baseline chips cover the protocols, the packages and the typical sizes:
 
 | Protocol | Chips |
 |---|---|
 | 0x05 | AT29C256, AT29C010A, W29C020C, AT29C040A |
 | 0x06 | SST39SF010A, AM29F002BT, SST39SF040, AM29F040B |
-| 0x07 | 2764A, AM27C256, M27C512, W27C512 |
+| 0x07 | 2764A, M5L2764K, AM27C256, M27C512, W27C512 |
 | 0x08 | M27C1001, W27C020, AM27C040, M27C801 |
 | 0x0B | 2716, 2732A |
 | 0x0D | AT28C16, AT28C64B, X2864A, AT28C256, AT28C010 |

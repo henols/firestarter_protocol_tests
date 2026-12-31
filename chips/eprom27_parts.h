@@ -198,6 +198,56 @@ inline const EpromSpec& i2764a() {
     return s;
 }
 
+/* M5L2764K.pdf (Mitsubishi M5L2764K, -2). The part has no identifier mode. */
+inline const EpromSpec& m5l2764k() {
+    static EpromSpec s = [] {
+        EpromSpec e{};
+        e.part = "M5L2764K";
+        e.size = 0x2000;
+        e.kind = PGM_LOW;
+        e.vpp_on_oe = false;
+        e.cite_modes = "M5L2764K.pdf p.2 MODE SELECTION";
+        e.cite_flow = "M5L2764K.pdf p.2, p.7 FLOW CHART";
+        e.cite_dc = "M5L2764K.pdf p.5";
+        e.cite_ac = "M5L2764K.pdf p.5, p.6 waveforms";
+        e.cite_read = "M5L2764K.pdf p.3";
+        e.cite_verify = "M5L2764K.pdf p.2";
+        e.has_vid = false;
+        e.tpw_min_us = 950;              /* p.5: tFPW 0.95-1.05 ms */
+        e.tpw_max_us = 1050;
+        e.t_as_us = 2;                   /* p.5: tAS */
+        e.t_ds_us = 2;                   /* p.5: tDS */
+        e.t_ah_us = 0;                   /* p.5: tAH */
+        e.t_dh_us = 2;                   /* p.5: tDH */
+        e.t_vps_us = 2;                  /* p.5: tVPS */
+        e.t_vcs_us = 2;                  /* p.5: tVCS */
+        e.t_ces_us = 2;                  /* p.5: tCES; p.6: /CE low before /PGM falls */
+        e.t_oeh_us = 20;                 /* p.5: tOES 20 us; p.6: /PGM high before /OE falls */
+        e.pgm_oe_any = true;             /* p.2: the Program row has OE X */
+        e.t_acc_us = 1;                  /* p.3: ta(AD) 250 ns max */
+        e.max_pulses = 15;               /* p.2, p.7: X = 15 */
+        e.overprogram_factor = 4;        /* p.2, p.7: one pulse of 4X ms; p.5: tOPW 3.8-63 ms */
+        e.overprogram_at_limit = true;   /* p.7: at X = 15 the overprogram pulse, then a verify */
+        e.verify_with_vpp = true;        /* p.2: Program verify with Vpp */
+        e.read_needs_pgm_high = true;    /* p.2: Read with PGM at VIH */
+        e.final_check = true;            /* p.7: Vcc = Vpp = 5.0 V, READ VERIFY */
+        e.std_tpw_min_us = 45000;        /* p.2, p.4: one pulse, 45 ms <= tpw <= 55 ms */
+        e.std_tpw_max_us = 55000;
+        using namespace tt27;
+        e.truth = {"M5L2764K.pdf p.2 MODE SELECTION",
+                   {
+                       row("Read", L, L, H, H, X, X, Mode::READ),
+                       row("Standby", H, X, X, H, X, X, Mode::STANDBY),
+                       row("Program", L, X, L, HV, X, X, Mode::PROGRAM, Pulse::WE),
+                       row("Program verify", L, L, H, HV, X, X, Mode::VERIFY),
+                       row("Program inhibit", H, X, X, HV, X, X, Mode::PROGRAM_INHIBIT),
+                   }};
+        e.pinout = PINOUT_M5L2764K();
+        return e;
+    }();
+    return s;
+}
+
 /* 2716.pdf (Intel handbook extract). */
 inline const EpromSpec& i2716() {
     static EpromSpec s = [] {
@@ -620,6 +670,7 @@ struct EpromPart {
 
 static const EpromPart kEpromParts[] = {
     {"I2764A", i2764a, 0x0100, 8, 2, 2, 0x8908, nullptr},
+    {"M5L2764K", m5l2764k, 0x0100, 8, 2, 2, 0, nullptr},
     {"AM27C256", am27c256, 0x7F00, 16, 3, 3, 0x0110, nullptr},
     {"M27C512", m27c512, 0x1000, 64, 0, 0, 0x203D, nullptr},
     {"W27C512", w27c512, 0x0000, 16, 3, 3, 0xDA08,
