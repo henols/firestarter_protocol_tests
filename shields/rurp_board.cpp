@@ -40,6 +40,8 @@ std::string RurpBoard::connect(const PartInfo& part) {
         return text;
     }
     vpp_mv_ = 0;
+    route_reported_ = false;
+    violations_.clear();
     data_ = lsb_ = msb_ = control_ = enabled_ = 0;
     data_driven_ = false;
     ce_high_ = oe_high_ = true;
@@ -116,6 +118,39 @@ SocketLevels RurpBoard::levels() const {
     return s;
 }
 
+/* The route of the rail to the VPP pin of the part. Q0 (VPE_TO_VPP) puts
+ * 270k in parallel with the upper resistor of the feedback divider of the
+ * regulator (Memory_Datasheets/07/RURP_Rev2.1.kicad_sch,
+ * Memory_Datasheets/07/RURP_Rev2.3.kicad_sch: "48.8k in parallel with 270k").
+ * The VPE-Max note of the same sheets gives the upper resistor at the maximum
+ * of the pot: 22k + 50k + 4k7 + 4k7 = 81.4k, for 22.53 V. With Q0 on the
+ * maximum is 1.23 V * ((81.4k || 270k) / 4k7 + 1) = 17.6 V. One Rev 2.0
+ * shield measured 17.38 V on socket pin 1 (firestarter_app
+ * tools/DECODE-NOTES.md, section 10.2). The rule does not check A9 and /OE
+ * as a route of VID or VH: only the VPP pin of the part. */
+void RurpBoard::check_route() {
+    if (route_reported_ || !vpp_pin_ || vpp_mv_ <= kDropRouteMaxMv || !(control_ & kQ0VpeToVpp) ||
+        !(levels().high_voltage & SocketLevels::pin_bit(vpp_pin_))) {
+        return;
+    }
+    route_reported_ = true;
+    char text[480];
+    snprintf(text, sizeof text,
+             "socket pin %u, the VPP pin of the part, has the rail with Q0 (VPE_TO_VPP) on: the drop "
+             "resistor gives at most %u mV, and the command needs %u mV; the VPP pin gets VPE, with Q0 off "
+             "[Memory_Datasheets/07/RURP_Rev2.1.kicad_sch, Memory_Datasheets/07/RURP_Rev2.3.kicad_sch: Q0, "
+             "270k, VPE-Max]",
+             (unsigned)vpp_pin_, (unsigned)kDropRouteMaxMv, (unsigned)vpp_mv_);
+    violations_.push_back(
+        Violation{now_us(), "vpp_route", text, cycle_source() ? cycle_source()() : std::vector<std::string>()});
+}
+
+std::vector<Violation> RurpBoard::take_violations() {
+    std::vector<Violation> taken;
+    taken.swap(violations_);
+    return taken;
+}
+
 uint16_t RurpBoard::measure_rail_mv() const {
     return regulator_on() && vpp_mv_ ? vpp_mv_ : 5000;
 }
@@ -137,16 +172,19 @@ void RurpBoard::drive_data(uint8_t byte) {
     data_ = byte;
     data_driven_ = true;
     follow_bus();
+    check_route();
     board_changed();
 }
 
 void RurpBoard::drive_data_last() {
     data_driven_ = true;
+    check_route();
     board_changed();
 }
 
 void RurpBoard::release_data() {
     data_driven_ = false;
+    check_route();
     board_changed();
 }
 
@@ -157,16 +195,19 @@ void RurpBoard::latch_enable(uint8_t latch, bool high) {
     } else {
         enabled_ &= (uint8_t)~latch;
     }
+    check_route();
     board_changed();
 }
 
 void RurpBoard::set_ce(bool high) {
     ce_high_ = high;
+    check_route();
     board_changed();
 }
 
 void RurpBoard::set_oe(bool high) {
     oe_high_ = high;
+    check_route();
     board_changed();
 }
 

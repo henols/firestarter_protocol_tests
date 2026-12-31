@@ -255,6 +255,18 @@ inline Pinout PINOUT_M27C801() {
             0};
 }
 
+/* M5L2764K.pdf p.1 PIN CONFIGURATION (TOP VIEW) */
+inline Pinout PINOUT_M5L2764K() {
+    return {"M5L2764K.pdf p.1 PIN CONFIGURATION (TOP VIEW)",
+            28,
+            {
+                "VPP", "A12", "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2",
+                "GND", "DQ3", "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE", "A11", "A9", "A8",
+                "NC", "PGM", "VCC",
+            },
+            0};
+}
+
 /* 28F001BX.pdf p.8 Figure 2 DIP Pin Configuration (32-pin PDIP) */
 inline Pinout PINOUT_P28F001BX_T() {
     return {"28F001BX.pdf p.8 Figure 2 DIP Pin Configuration (32-pin PDIP)",

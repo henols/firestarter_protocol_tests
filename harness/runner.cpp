@@ -176,6 +176,9 @@ void take_violations(Chip& chip) {
         f.limit = board().limit(v.key);
         (f.limit.empty() ? g_result.failures : g_result.limits).push_back(f);
     }
+    for (const Violation& v : board().take_violations()) {
+        g_result.failures.push_back(finding_of(v));
+    }
 }
 
 void note_messages(const std::vector<uint8_t>& ids) {

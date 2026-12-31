@@ -290,6 +290,42 @@ void inteligent(PinDriver& d, uint32_t start, const uint8_t* data, size_t n, uin
     }
 }
 
+/* M5L2764K.pdf p.7 FLOW CHART: 1 ms pulses until the byte verifies or X =
+ * 15, then an overprogram pulse of 4X ms; at X = 15 a verify after it. Then
+ * Vcc = Vpp = 5 V and a read of each byte. p.6: /OE falls tOES (20 us) after
+ * /PGM rises. */
+void m5l_pulse(PinDriver& d, uint32_t a, uint8_t v, uint64_t width_us) {
+    p_pulse(d, a, v, PTimes{width_us, 2});
+    d.wait(18);
+}
+
+void m5l_fast(PinDriver& d, uint32_t start, const uint8_t* data, size_t n, uint32_t overprogram_factor = 4) {
+    d.wait(2);
+    d.vpp(HIGH_VOLTAGE);
+    d.wait(2);
+    for (size_t i = 0; i < n; i++) {
+        uint32_t x = 0;
+        for (;;) {
+            m5l_pulse(d, start + (uint32_t)i, data[i], 1000);
+            x++;
+            if (x == 15 || p_verify(d) == data[i]) {
+                break;
+            }
+        }
+        if (overprogram_factor) {
+            m5l_pulse(d, start + (uint32_t)i, data[i], overprogram_factor * x * 1000);
+            if (x == 15) {
+                p_verify(d);
+            }
+        }
+    }
+    d.vpp(LOGIC_HIGH);
+    d.wait(2);
+    for (size_t i = 0; i < n; i++) {
+        p_read(d, start + (uint32_t)i);
+    }
+}
+
 }  // namespace
 
 /* =================================================================== */
@@ -856,6 +892,127 @@ void test_2764a_identifier(void) {
     TEST_ASSERT_EQUAL_HEX8(0x89, p_read(b.d, 0));
     TEST_ASSERT_EQUAL_HEX8(0x08, p_read(b.d, 1));
     ASSERT_CLEAN(b.c);
+}
+
+/* =================================================================== */
+/* M5L2764K                                                             */
+/* =================================================================== */
+
+void test_m5l2764k_fast_programming(void) {
+    Bench b(m5l2764k());
+    b.c.pulses_needed[0x0102] = 2;
+    m5l_fast(b.d, 0x0100, DATA, 8);
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+    assert_mem(b.c, 0x0100, DATA, 8);
+    TEST_ASSERT_EQUAL_UINT32(2, b.c.pulses[0x0102]);
+}
+
+/* p.7: at X = 15 the overprogram pulse of 60 ms, then the verify passes. */
+void test_m5l2764k_overprogram_pulse_at_x_15(void) {
+    Bench b(m5l2764k());
+    b.c.pulses_needed[0x0100] = 16;
+    m5l_fast(b.d, 0x0100, DATA, 1);
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+    assert_mem(b.c, 0x0100, DATA, 1);
+}
+
+/* p.7: at X = 15 the pulse after the fifteenth is the overprogram pulse of
+ * 4 x 15 ms. One more 1 ms pulse is not. */
+void test_m5l2764k_sixteenth_pulse_of_1_ms(void) {
+    Bench b(m5l2764k());
+    b.c.pulses_needed[0x0100] = 100;
+    b.d.wait(2);
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.wait(2);
+    for (int k = 0; k < 16; k++) {
+        m5l_pulse(b.d, 0x0100, 0x00, 1000);
+        p_verify(b.d);
+    }
+    ASSERT_ONLY_RULE(b.c, "tOPW", "M5L2764K.pdf p.2, p.7");
+}
+
+void test_m5l2764k_no_overprogram_pulse(void) {
+    Bench b(m5l2764k());
+    m5l_fast(b.d, 0x0100, DATA, 2, 0);
+    b.c.finish(b.d.t);
+    ASSERT_ONLY_RULE(b.c, "overprogram", "M5L2764K.pdf p.2, p.7");
+}
+
+void test_m5l2764k_overprogram_pulse_of_the_wrong_width(void) {
+    Bench b(m5l2764k());
+    m5l_fast(b.d, 0x0100, DATA, 2, 3); /* 3X ms, not 4X */
+    b.c.finish(b.d.t);
+    ASSERT_ONLY_RULE(b.c, "tOPW", "M5L2764K.pdf p.2, p.7");
+}
+
+/* p.2, p.4: the conventional algorithm, one pulse of 45-55 ms per byte. The
+ * p.2 MODE SELECTION gives the Program verify with Vpp only. */
+void test_m5l2764k_conventional_programming(void) {
+    Bench b(m5l2764k());
+    b.d.wait(2);
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.wait(2);
+    for (uint32_t i = 0; i < 4; i++) {
+        m5l_pulse(b.d, 0x0100 + i, DATA[i], 50000);
+    }
+    for (uint32_t i = 0; i < 4; i++) {
+        p_read(b.d, 0x0100 + i);
+    }
+    b.d.vpp(LOGIC_HIGH);
+    b.d.wait(2);
+    for (uint32_t i = 0; i < 4; i++) {
+        p_read(b.d, 0x0100 + i);
+    }
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+    assert_mem(b.c, 0x0100, DATA, 4);
+}
+
+/* p.5 tOES, p.6: /OE low 20 us or more after /PGM rises. */
+void test_m5l2764k_oe_low_too_soon_after_the_pulse(void) {
+    Bench b(m5l2764k());
+    b.d.wait(2);
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.wait(2);
+    p_pulse(b.d, 0x0100, 0x00, PTimes{1000, 2});
+    b.d.wait(10); /* 12 us after /PGM rose */
+    p_verify(b.d);
+    ASSERT_ONLY_RULE(b.c, "tOEH", "M5L2764K.pdf p.5");
+}
+
+/* p.5 tCES, p.6: /CE low 2 us or more before /PGM falls. */
+void test_m5l2764k_ce_low_too_late(void) {
+    Bench b(m5l2764k());
+    b.d.wait(2);
+    b.d.vpp(HIGH_VOLTAGE);
+    b.d.wait(2);
+    p_pulse(b.d, 0x0100, 0x00, PTimes{1000, 1});
+    ASSERT_RULE(b.c, "tCES", "M5L2764K.pdf p.5");
+}
+
+void test_m5l2764k_read_with_pgm_low(void) {
+    Bench b(m5l2764k());
+    b.d.pgm(true);
+    p_read(b.d, 0x10);
+    ASSERT_ONLY_RULE(b.c, "read_pgm", "M5L2764K.pdf p.2");
+}
+
+/* p.2 MODE SELECTION: Read is CE and OE at VIL, PGM at VIH, Vpp = Vcc. */
+void test_m5l2764k_read(void) {
+    Bench b(m5l2764k());
+    b.c.mem[0x1FFF] = 0x3C;
+    TEST_ASSERT_EQUAL_HEX8(0x3C, p_read(b.d, 0x1FFF));
+    ASSERT_CLEAN(b.c);
+}
+
+/* p.2: "In the read mode Vpp must be at Vcc level." */
+void test_m5l2764k_read_with_vpp_low(void) {
+    Bench b(m5l2764k());
+    b.d.vpp(LOGIC_LOW);
+    p_read(b.d, 0x10);
+    ASSERT_ONLY_RULE(b.c, "vpp_level", "M5L2764K.pdf p.2");
 }
 
 /* =================================================================== */
@@ -1440,6 +1597,13 @@ void test_2764a_truth_table(void) {
     t27::check(i2764a(), w);
 }
 
+/* M5L2764K.pdf p.2 MODE SELECTION: every row. p.5: tFPW 1 ms. */
+void test_m5l2764k_truth_table(void) {
+    t27::Widths w;
+    w.program_us = 1000;
+    t27::check(m5l2764k(), w);
+}
+
 /* 2716.pdf p.2 Table 1: every row. p.2: a 50 ms program pulse. */
 void test_2716_truth_table(void) {
     t27::Widths w;
@@ -1465,7 +1629,7 @@ void test_w27c512_truth_table(void) {
 /* The spec fields that name a pin agree with the DIP pinout of each
  * datasheet (pinout27.h). */
 void test_eprom27_pinouts(void) {
-    p27::assert_spec_pins({&m27c512(), &m27c1001(), &i2764a(), &i2716(), &i2732a(), &w27c512()});
+    p27::assert_spec_pins({&m27c512(), &m27c1001(), &i2764a(), &m5l2764k(), &i2716(), &i2732a(), &w27c512()});
 }
 
 void run_eprom27_tests(void) {
@@ -1525,6 +1689,17 @@ void run_eprom27_tests(void) {
     RUN_TEST(test_2764a_read);
     RUN_TEST(test_2764a_read_with_vpp_low);
     RUN_TEST(test_2764a_identifier);
+    RUN_TEST(test_m5l2764k_fast_programming);
+    RUN_TEST(test_m5l2764k_overprogram_pulse_at_x_15);
+    RUN_TEST(test_m5l2764k_sixteenth_pulse_of_1_ms);
+    RUN_TEST(test_m5l2764k_no_overprogram_pulse);
+    RUN_TEST(test_m5l2764k_overprogram_pulse_of_the_wrong_width);
+    RUN_TEST(test_m5l2764k_conventional_programming);
+    RUN_TEST(test_m5l2764k_oe_low_too_soon_after_the_pulse);
+    RUN_TEST(test_m5l2764k_ce_low_too_late);
+    RUN_TEST(test_m5l2764k_read_with_pgm_low);
+    RUN_TEST(test_m5l2764k_read);
+    RUN_TEST(test_m5l2764k_read_with_vpp_low);
 
     RUN_TEST(test_2716_program);
     RUN_TEST(test_2716_read);
@@ -1570,6 +1745,7 @@ void run_eprom27_tests(void) {
     RUN_TEST(test_m27c512_truth_table);
     RUN_TEST(test_m27c1001_truth_table);
     RUN_TEST(test_2764a_truth_table);
+    RUN_TEST(test_m5l2764k_truth_table);
     RUN_TEST(test_2716_truth_table);
     RUN_TEST(test_2732a_truth_table);
     RUN_TEST(test_w27c512_truth_table);

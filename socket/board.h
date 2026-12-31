@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include <string>
+#include <vector>
 
 #include "chip.h"
 #include "pinout.h"
@@ -64,6 +65,10 @@ public:
         (void)rule;
         return "";
     }
+
+    /* The rules of the board that the programmer broke since the last call.
+     * A board rule is a choice of the programmer, so it is never a limit. */
+    virtual std::vector<Violation> take_violations() { return {}; }
 };
 
 }  // namespace ds

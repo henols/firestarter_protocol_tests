@@ -4,12 +4,16 @@
  * come from the schematics (shields.h).
  *
  * The translation of the rail to a signal: the shield has two ways to make a
- * high voltage, VPP (through the drop resistor, Q0 on) and VPE (the rail
- * itself, Q0 off). A firmware can use VPE as VPP, to reach a voltage that the
- * drop resistor cannot give. For the part that is no difference: it gets the
- * high voltage that it needs. So a pin that the rail reaches while the
- * regulator is on is at HIGH_VOLTAGE, on both ways. Only put_rail() knows
- * this.
+ * high voltage, VPP (Q0 on: the drop resistor sets a lower rail) and VPE (Q0
+ * off: the rail at the level of the pot). A firmware can use VPE as VPP, to
+ * reach a voltage that the drop resistor cannot give. For the part that is no
+ * difference: it gets the high voltage that it needs. So a pin that the rail
+ * reaches while the regulator is on is at HIGH_VOLTAGE, on both ways. Only
+ * put_rail() knows this.
+ *
+ * Before that translation the board checks the route of the VPP pin
+ * (check_route()): the drop resistor cannot give more than kDropRouteMaxMv,
+ * so a command that needs more must put VPE on the VPP pin, with Q0 off.
  */
 
 #pragma once
@@ -30,6 +34,11 @@ public:
     std::string connect(const PartInfo& part) override;
     SocketLevels levels() const override;
     std::string limit(const std::string& rule) const override;
+    std::vector<Violation> take_violations() override;
+
+    /* The highest VPP that the drop resistor gives, with the pot at its
+     * maximum (see check_route()). */
+    static const uint16_t kDropRouteMaxMv = 17500;
 
     /* ---- The controller side: the signals of the microcontroller -------- */
 
@@ -44,7 +53,10 @@ public:
     void set_oe(bool high);
 
     /* A command with this VPP starts (0: none). */
-    void start_command(uint16_t vpp_mv) { vpp_mv_ = vpp_mv; }
+    void start_command(uint16_t vpp_mv) {
+        vpp_mv_ = vpp_mv;
+        route_reported_ = false;
+    }
 
     /* The voltage measurement: always the value that the command asks for. */
     uint16_t measure_rail_mv() const;
@@ -53,6 +65,7 @@ private:
     bool regulator_on() const { return (control_ & kQ7RegOn) != 0; }
     void put_rail(SocketLevels* s, uint8_t pin) const;
     void follow_bus();
+    void check_route();
 
     const ShieldMap& map_;
     uint16_t vpp_mv_ = 0;
@@ -71,6 +84,8 @@ private:
     uint8_t enabled_ = 0; /* the latches that follow the data bus */
     bool ce_high_ = true;
     bool oe_high_ = true;
+    bool route_reported_ = false; /* vpp_route once per command */
+    std::vector<Violation> violations_;
 };
 
 }  // namespace ds

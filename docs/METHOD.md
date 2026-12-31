@@ -43,6 +43,19 @@ only place that knows the two ways, and it gives `HIGH_VOLTAGE` for both.
 The models still check on which pin the high voltage is, when it comes and
 goes, and that no pin gets it that must not have it.
 
+### The route of the VPP pin
+
+The shield checks the route before it translates it. With Q0 (VPE_TO_VPP) on,
+270k is in parallel with the upper resistor of the feedback divider of the
+regulator, so the rail is lower: at most about 17.6 V with the pot at its
+maximum (the Rev 2.1 and Rev 2.3 schematics). One Rev 2.0 shield measured
+17.38 V. When the VPP pin of the part has the rail with Q0 on, and the command
+needs more than 17.5 V, `RurpBoard` records the rule `vpp_route`: the VPP pin
+must get VPE, with Q0 off. The rule is a failure, never a limit, because the
+firmware chooses the route. It applies to the VPP pin only (pin 1 or G/VPP),
+not to A9 or to /OE as a route of VID or VH. The chip cannot see this rule: it
+gets `HIGH_VOLTAGE` on both routes.
+
 The tests cannot find a wrong voltage. They cannot find that a shield has one
 rail for two pins that need different voltages at the same time.
 

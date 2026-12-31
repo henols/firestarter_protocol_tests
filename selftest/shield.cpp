@@ -191,6 +191,40 @@ void test_shield_vcc(void) {
     }
 }
 
+/* The drop resistor gives at most 17.5 V (RurpBoard::check_route()). A
+ * command that needs more must put VPE on the VPP pin, with Q0 off. The rule
+ * is for the VPP pin only, and only while the regulator is on. */
+void test_shield_vpp_route_above_the_drop_ceiling(void) {
+    const auto route = [](RurpBoard& b, uint8_t vpp, uint16_t mv, uint8_t bits) {
+        connect(b, 28, vpp);
+        b.start_command(mv);
+        control(b, bits);
+        return b.take_violations();
+    };
+    for (const Shield s : kAll) {
+        RurpBoard& b = shield(s);
+        std::vector<Violation> v = route(b, 1, 21000, kQ3P1Vpp | kQ7RegOn | kQ0VpeToVpp);
+        TEST_ASSERT_EQUAL_MESSAGE(1, v.size(), b.name());
+        TEST_ASSERT_EQUAL_STRING("vpp_route", v[0].key.c_str());
+        TEST_ASSERT_TRUE(v[0].rule.find("21000 mV") != std::string::npos);
+        TEST_ASSERT_TRUE(v[0].rule.find("Memory_Datasheets/07/RURP_Rev2.3.kicad_sch") != std::string::npos);
+        control(b, kQ7RegOn);
+        control(b, kQ3P1Vpp | kQ7RegOn | kQ0VpeToVpp);
+        TEST_ASSERT_EQUAL_MESSAGE(0, b.take_violations().size(), "once per command");
+        /* VPP on /OE (G/VPP). */
+        TEST_ASSERT_EQUAL_MESSAGE(1, route(b, 22, 21000, kQ2VpeOe | kQ7RegOn | kQ0VpeToVpp).size(), b.name());
+        /* VPE on the VPP pin. */
+        TEST_ASSERT_EQUAL_MESSAGE(0, route(b, 1, 21000, kQ3P1Vpp | kQ7RegOn).size(), b.name());
+        /* At or below the ceiling the drop route is right. */
+        TEST_ASSERT_EQUAL_MESSAGE(0, route(b, 1, 17500, kQ3P1Vpp | kQ7RegOn | kQ0VpeToVpp).size(), b.name());
+        TEST_ASSERT_EQUAL_MESSAGE(0, route(b, 1, 12000, kQ3P1Vpp | kQ7RegOn | kQ0VpeToVpp).size(), b.name());
+        /* The rail on A9 only. */
+        TEST_ASSERT_EQUAL_MESSAGE(0, route(b, 1, 21000, kQ1A9Vpp | kQ7RegOn | kQ0VpeToVpp).size(), b.name());
+        /* The regulator off: +5 V on the route. */
+        TEST_ASSERT_EQUAL_MESSAGE(0, route(b, 1, 21000, kQ3P1Vpp | kQ0VpeToVpp).size(), b.name());
+    }
+}
+
 /* The measured voltage is always the one that the command asks for. */
 void test_shield_measured_voltage(void) {
     RurpBoard& b = shield(SHIELD_REV_2_2);
@@ -292,6 +326,7 @@ void run_shield_tests(void) {
     RUN_TEST(test_shield_vpp_of_a_2716);
     RUN_TEST(test_shield_vcc);
     RUN_TEST(test_shield_measured_voltage);
+    RUN_TEST(test_shield_vpp_route_above_the_drop_ceiling);
     RUN_TEST(test_shield_limit);
     RUN_TEST(test_shield_tces_limit);
     RUN_TEST(test_shield_drives_a_part);
