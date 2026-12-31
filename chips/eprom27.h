@@ -641,8 +641,14 @@ public:
             rule(t, "erase_final", "%s: the erase verify passed and the one more erase pulse did not "
                  "follow [%s]", s.part, s.cite_erase);
         }
-        /* After the final erase pulse no verify follows. */
-        if (erase_pulses > 0 && !last_erase_final) {
+        /* After the final erase pulse no verify follows. A failed erase
+         * verify after the last pulse that the algorithm allows ends the flow
+         * at Fail Device, so no more reads follow (W27C512 p.12, W27C020
+         * p.11). */
+        const uint32_t counted_erases = erase_pulses - (final_erase_given ? 1u : 0u);
+        const bool erase_device_failed =
+            s.max_erase_pulses && erase_verify_failed && counted_erases >= s.max_erase_pulses;
+        if (erase_pulses > 0 && !last_erase_final && !erase_device_failed) {
             if (erase_read.size() < s.size) {
                 rule(t, "erase_verify", "%s: %u of %u bytes read after the last erase pulse; the erase "
                      "verify reads every byte [%s]", s.part, (unsigned)erase_read.size(), (unsigned)s.size,
@@ -969,6 +975,7 @@ private:
                 rule(t, "tCES_overlap", "%s: /PGM fell %llu us after /CE; tCES is %llu us. The pulse programs "
                      "nothing [%s]", s.part, ull(t - t_ce), ull(s.t_ces_us), cite);
                 valid = false;
+                ignored_pulse("tCES_overlap");
             }
         } else if (s.kind == PGM_LOW) {
             /* The pulse must start on /PGM, with /CE already low tCES. */
@@ -978,6 +985,7 @@ private:
                      t_pgm != t ? "/PGM was already low" : "/CE fell too late", ty == ERASE ? "erases" : "programs",
                      cite);
                 valid = false;
+                ignored_pulse(pins_any ? "tCES_pins_any" : "tCES");
             }
         }
         if (ty == ERASE) {
@@ -1009,6 +1017,7 @@ private:
                      "address pins must be low and the data pins high [%s]", s.part, (unsigned)pulse_address, p.data,
                      p.data_driven ? "" : " (not driven)", s.cite_erase);
                 valid = false;
+                ignored_pulse("erase_pins");
             }
             return;
         }
@@ -1073,6 +1082,7 @@ private:
                 rule(t, "tPWE", "%s: erase pulse of %llu us; TPWE is %llu-%llu us [%s]", s.part, ull(width),
                      ull(s.tpwe_min_us), ull(s.tpwe_max_us), erase_ac());
                 valid = false;
+                ignored_pulse("tPWE");
             }
             /* How did it end? On the pulse pin (/CE; /PGM or /CE for a /PGM
              * erase), or on /OE low (a read): else VPP or A9 left VPE. */
@@ -1084,6 +1094,7 @@ private:
                 rule(t, "tVPH", "%s: VPP or A9 left the erase level before the pulse ended [%s]", s.part,
                      erase_ac());
                 valid = false;
+                ignored_pulse("tVPH");
             }
             if (s.kind == PGM_LOW && !s.pgm_overlap && !p.ce_low && p.we_low) {
                 const char* key = s.erase_pins_any ? "tCES_pins_any" : "tCES";
@@ -1121,6 +1132,7 @@ private:
             rule(t, s.vpp_on_oe ? "tVPH" : "vpp_drop", "%s: VPP left the program level during the pulse. "
                  "The pulse programs nothing [%s]", s.part, cite);
             valid = false;
+            ignored_pulse(s.vpp_on_oe ? "tVPH" : "vpp_drop");
         }
         if (s.kind == CE_HIGH && p.oe_low && !p.ce_low) {
             rule(t, "tOEH", "%s: OE went low during the program pulse [%s]", s.part, cite);
@@ -1158,6 +1170,7 @@ private:
                      "verify; it must be %llu-%llu us [%s]", s.part, ull(width), (unsigned)a, (unsigned)s.max_pulses,
                      ull(lo), ull(hi), s.cite_flow);
                 valid = false;
+                ignored_pulse("tOPW");
             }
             overprogrammed.insert(a);
             read_since_pulse.erase(a); /* the verify after it decides PASS or DEVICE FAILED */
@@ -1235,6 +1248,7 @@ private:
             rule(t, "tPW", "%s: program pulse of %llu us; tPW is %llu-%llu us [%s]", s.part, ull(width),
                  ull(s.tpw_min_us), ull(s.tpw_max_us), cite);
             valid = false;
+            ignored_pulse("tPW");
         }
         if (!valid) {
             return;

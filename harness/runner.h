@@ -41,6 +41,7 @@ struct Finding {
     std::string limit;    /* why no firmware can meet the rule on this board, or "" */
     uint64_t t_us;
     std::vector<std::string> cycles; /* the last bus events */
+    bool ignored_pulse = false;      /* the part ignored a pulse because of this break */
 };
 
 void add_test(Operation op, const std::string& chip, const std::string& name,

@@ -24,6 +24,7 @@ struct Violation {
     std::string key;
     std::string rule;
     std::vector<std::string> cycles; /* the last bus events before the break */
+    bool ignored_pulse = false;      /* the part ignored a pulse because of this break */
 };
 
 /* The bus events that a violation gets. The socket sets it. */
@@ -210,6 +211,17 @@ public:
     void record(uint64_t t_us, const char* key, const char* text) {
         violations.push_back(Violation{
             t_us, key, text, cycle_source() ? cycle_source()() : std::vector<std::string>()});
+    }
+
+    /* The part ignored a pulse because of the break of the rule with this
+     * key: the pulse changed no cell. */
+    void ignored_pulse(const char* key) {
+        for (Violation& v : violations) {
+            if (v.key == key) {
+                v.ignored_pulse = true;
+                return;
+            }
+        }
     }
 
     /* True when a violation with this key was recorded. */

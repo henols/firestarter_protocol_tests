@@ -721,6 +721,7 @@ void test_m27c1001_pulse_on_e_with_p_already_low(void) {
     b.d.ce(false);
     ASSERT_ONLY_RULE(b.c, "tCES", "M27C1001.pdf p.17");
     TEST_ASSERT_EQUAL_HEX8(0xFF, b.c.mem[0x10]);
+    TEST_ASSERT_TRUE_MESSAGE(b.c.violations[0].ignored_pulse, "the part ignored the pulse because of tCES");
 }
 
 void test_m27c1001_p_too_soon_after_e(void) {
@@ -731,6 +732,7 @@ void test_m27c1001_p_too_soon_after_e(void) {
     p.ces_us = 1;
     p_pulse(b.d, 0x10, 0x00, p);
     ASSERT_ONLY_RULE(b.c, "tCES", "M27C1001.pdf p.17");
+    TEST_ASSERT_TRUE(b.c.violations[0].ignored_pulse);
 }
 
 /* An overlap part (pgm_overlap) gets its own key for tCES. The RURP shield
@@ -1199,6 +1201,7 @@ void test_w27c512_erase_with_data_not_high(void) {
      * and the algorithm is not complete (erase_verify). */
     ASSERT_RULE(b.c, "erase_pins", "W27C512.pdf p.2");
     TEST_ASSERT_EQUAL_HEX8(0x00, b.c.mem[0]);
+    TEST_ASSERT_TRUE_MESSAGE(b.c.violations[0].ignored_pulse, "the part ignored the pulse because of erase_pins");
 }
 
 void test_w27c512_erase_with_an_address_line_high(void) {
@@ -1256,6 +1259,32 @@ void test_w27c512_erase_pulse_without_a_failed_verify(void) {
     w512_erase(b.d);
     b.c.finish(b.d.t);
     ASSERT_ONLY_RULE(b.c, "erase_verify_between", "W27C512.pdf p.2");
+}
+
+/* W27C512.pdf p.12: a failed erase verify after pulse X = 20 ends the flow
+ * at Fail Device. No more reads follow. */
+void test_w27c512_erase_fails_at_x_20(void) {
+    Bench b(w27c512());
+    memset(b.c.mem.data(), 0x00, b.c.mem.size());
+    b.c.erase_pulses_needed = 21;
+    for (int i = 0; i < 20; i++) {
+        TEST_ASSERT_FALSE(w512_erase(b.d));
+    }
+    b.c.finish(b.d.t);
+    ASSERT_CLEAN(b.c);
+}
+
+/* A failed erase verify before pulse X = 20 needs one more pulse: a flow
+ * that stops there is not complete. */
+void test_w27c512_erase_stops_before_x_20(void) {
+    Bench b(w27c512());
+    memset(b.c.mem.data(), 0x00, b.c.mem.size());
+    b.c.erase_pulses_needed = 21;
+    for (int i = 0; i < 5; i++) {
+        TEST_ASSERT_FALSE(w512_erase(b.d));
+    }
+    b.c.finish(b.d.t);
+    ASSERT_ONLY_RULE(b.c, "erase_verify", "W27C512.pdf p.2");
 }
 
 void test_w27c512_no_erase_verify(void) {
@@ -1526,6 +1555,8 @@ void run_eprom27_tests(void) {
     RUN_TEST(test_w27c512_smart_erase_with_two_pulses);
     RUN_TEST(test_w27c512_21_erase_pulses);
     RUN_TEST(test_w27c512_erase_pulse_without_a_failed_verify);
+    RUN_TEST(test_w27c512_erase_fails_at_x_20);
+    RUN_TEST(test_w27c512_erase_stops_before_x_20);
     RUN_TEST(test_w27c512_no_erase_verify);
     RUN_TEST(test_w27c512_address_change_right_after_erase);
     RUN_TEST(test_w27c512_erase_inhibit);

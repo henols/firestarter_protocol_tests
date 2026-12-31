@@ -77,6 +77,7 @@ std::string identity(const TestCase& t, const ChipSupport& support, const Board&
 Finding finding_of(const Violation& v) {
     Finding f;
     f.rule = v.key;
+    f.ignored_pulse = v.ignored_pulse;
     f.t_us = v.t_us;
     f.cycles = v.cycles;
     std::string text = v.rule;
@@ -89,6 +90,38 @@ Finding finding_of(const Violation& v) {
     f.actual = text.substr(0, split);
     f.expected = split == std::string::npos ? "" : text.substr(split + 2);
     return f;
+}
+
+/* The outcome checks of an operation: the result of the programmer and the
+ * data in the part. */
+bool is_outcome(const std::string& rule) {
+    return rule == "result" || rule == "data" || rule == "outside_range" || rule == "next_read";
+}
+
+/* The part ignored a pulse only because of a rule that no firmware can meet
+ * on this board. A wrong result or wrong data after it then follows from that
+ * limit, so it is a limit too. Any other failure keeps the test at FAIL. */
+void outcome_follows_limit() {
+    std::string cause;
+    for (const Finding& f : g_result.limits) {
+        if (f.ignored_pulse) {
+            cause = f.rule;
+            break;
+        }
+    }
+    if (cause.empty() || g_result.failures.empty()) {
+        return;
+    }
+    for (const Finding& f : g_result.failures) {
+        if (!is_outcome(f.rule)) {
+            return;
+        }
+    }
+    for (Finding& f : g_result.failures) {
+        f.limit = "the part ignored a pulse because of the limit " + cause + ", and this outcome follows from it";
+        g_result.limits.push_back(f);
+    }
+    g_result.failures.clear();
 }
 
 void run(const TestCase& test, const ChipSupport& support, Board& board) {
@@ -104,6 +137,7 @@ void run(const TestCase& test, const ChipSupport& support, Board& board) {
         g_result.unsupported = e.reason;
     }
     detach();
+    outcome_follows_limit();
     const char* state = !g_result.unsupported.empty() ? "UNSUPPORTED"
                         : !g_result.failures.empty()  ? "FAIL"
                         : !g_result.limits.empty()    ? "LIMITED"
