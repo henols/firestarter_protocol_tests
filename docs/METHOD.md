@@ -88,6 +88,15 @@ can give the right one (`Board::limit()`). There are two such cases now:
 
 A test that breaks only such rules is LIMITED.
 
+A part ignores a pulse that breaks some of its rules (tCES, tPW, the erase
+pins): the model then changes no cell, and the violation records it
+(`Violation::ignored_pulse`). When the part ignored a pulse because of a
+limit, the result of the programmer and the data in the part are wrong too.
+These outcome checks (`result`, `data`, `outside_range`, `next_read`) then
+follow from the limit, and the test is LIMITED. This applies only when no
+other rule broke: one failure of a rule that a firmware can meet keeps the
+test at FAIL.
+
 ## Shields
 
 | Profile | Boards | Differences |

@@ -34,7 +34,7 @@ file of the handler.
 |---|---|
 | PASS | No rule is broken, and the data and the result are right. |
 | FAIL | The firmware breaks a datasheet rule or gives a wrong result. |
-| LIMITED | The only broken rules are rules that no firmware can meet on this shield. The report gives the reason. |
+| LIMITED | The only broken rules are rules that no firmware can meet on this shield, and a wrong result comes only from a pulse that the part ignored because of such a rule. The report gives the reason. |
 | UNSUPPORTED | The test cannot run on this shield, for example because no route brings VPP to the pin. |
 
 The exit code is 0 with no failure, 1 with a failure, and 2 when the tests
