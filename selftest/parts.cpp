@@ -93,7 +93,7 @@ void test_parts_pinouts(void) {
         p27::assert_spec_pins({&p.spec()});
         parts++;
     }
-    TEST_ASSERT_EQUAL_MESSAGE(30, parts, "every baseline part");
+    TEST_ASSERT_EQUAL_MESSAGE(37, parts, "every baseline part");
 }
 
 void test_parts_power_up_times(void) {
