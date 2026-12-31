@@ -11,6 +11,7 @@
 #include <algorithm>
 
 #include "eprom_operations.h"
+#include "eprom_rows.h"
 #include "firestarter.h"
 #include "memory.h"
 #include "messages.h"
@@ -35,9 +36,33 @@ extern "C" {
 #define FLAG_MARGIN_MODE 0x1000
 #endif
 
+/* The algorithm field of the flags and its codes, as the host sends them
+   (eprom_rows.h of the firmware). A firmware without the field refuses a
+   frame with these bits (MSG_ERR_BAD_COMMAND, reason FLAGS). */
+#ifndef FLAG_ALGORITHM_SHIFT
+#define FLAG_ALGORITHM_SHIFT 13
+#endif
+#ifndef EPROM_ALGORITHM_X25_3X
+#define EPROM_ALGORITHM_X25_3X 1
+#endif
+#ifndef EPROM_ALGORITHM_X15_4X
+#define EPROM_ALGORITHM_X15_4X 2
+#endif
+#ifndef EPROM_ALGORITHM_X20_1X
+#define EPROM_ALGORITHM_X20_1X 3
+#endif
+
 /* ---- The board under the firmware ---------------------------------------- */
 
 namespace {
+
+/* The algorithm code of the row options. 0: the row default. */
+uint16_t algorithm_code(uint16_t options) {
+    if (options & ds::firestarter::OPT_X25_3X) return EPROM_ALGORITHM_X25_3X;
+    if (options & ds::firestarter::OPT_X15_4X) return EPROM_ALGORITHM_X15_4X;
+    if (options & ds::firestarter::OPT_X20_1X) return EPROM_ALGORITHM_X20_1X;
+    return 0;
+}
 
 /* The latch-enable and strobe pins of the board. */
 uint8_t latch_of(uint8_t pin) {
@@ -358,7 +383,8 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     h->ctrl_flags = (uint16_t)(((options & OPT_CAN_ERASE) ? FLAG_CAN_ERASE : 0) |
                                ((options & OPT_SKIP_SDP_UNLOCK) ? FLAG_SKIP_SDP_UNLOCK : 0) |
                                ((options & OPT_UNLOCK_555) ? FLAG_UNLOCK_555 : 0) |
-                               ((options & OPT_MARGIN_MODE) ? FLAG_MARGIN_MODE : 0));
+                               ((options & OPT_MARGIN_MODE) ? FLAG_MARGIN_MODE : 0) |
+                               (algorithm_code(options) << FLAG_ALGORITHM_SHIFT));
     h->vpp_mv = row->vpp_mv;
     h->pulse_delay = row->pulse_us;
     h->page_size = row->page_size;
