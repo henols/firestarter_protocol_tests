@@ -204,7 +204,7 @@ void test_pins_any_erase_begins_on_ce(void) {
     d.ce(false);
     d.wait(2);
     d.pgm(false);
-    ASSERT_RULE(b.c, "tCES_pins_any", "W27C020.pdf p.2");
+    ASSERT_RULE(b.c, "tCES_pins_any", "Memory_Datasheets/47/W27C020.pdf p.2");
     TEST_ASSERT_FALSE(b.c.has("tCES"));
 }
 
@@ -246,10 +246,10 @@ void test_w27c020_erase_verify_with_vpp_at_vcc(void) {
     ASSERT_ONLY_RULE(b.c, "erase_verify_mode", "Memory_Datasheets/47/W27C020.pdf p.2");
 }
 
-/* W27C020.pdf p.3 Table of Operating Modes: VPP at VPE is the Erase Verify
- * row, after an erase pulse. The pins of that row with no erase before them
- * are in no row: a read needs VPP at VCC. ce_low is the /CE level of the
- * part's Erase Verify row. */
+/* Memory_Datasheets/47/W27C020.pdf p.3 Table of Operating Modes: VPP at VPE
+ * is the Erase Verify row, after an erase pulse. The pins of that row with no
+ * erase before them are in no row: a read needs VPP at VCC. ce_low is the /CE
+ * level of the part's Erase Verify row. */
 void read_at_vpe_without_erase(Bench& b, bool ce_low) {
     PinDriver& d = b.d;
     std::fill(b.c.mem.begin(), b.c.mem.end(), 0xAA);
@@ -276,46 +276,6 @@ void test_w27c020_truth_table(void) {
     w.program_us = 100;
     w.erase_us = 100000;
     t27::check(w27c020(), w);
-}
-
-/* Memory_Datasheets/47/W27E040.pdf p.2 Erase Mode and Erase Verify Mode, p.11 Smart Erase: VPP
- * and A9 at VPE, /OE high, A0 and the other address pins low, data pins high,
- * one /CE low pulse of 100 ms; then the erase verify of every byte with VPP at
- * VPE, /CE high and /OE low. */
-bool w27e040_erase(Bench& b, Level verify_vpp, bool verify_ce_low = false) {
-    PinDriver& d = b.d;
-    d.ce(false);
-    d.oe(false);
-    d.address(0);
-    d.data(0xFF);
-    d.wait(2);
-    d.vpp(HIGH_VOLTAGE);
-    d.a9(HIGH_VOLTAGE);
-    d.wait(2); /* TVPS, TOES */
-    d.ce(true);
-    d.wait(100000); /* TPWE */
-    d.ce(false);
-    d.wait(2); /* TAHC */
-    d.a9(LOGIC_LOW);
-    d.vpp(verify_vpp);
-    d.release();
-    d.wait(2);
-    d.ce(verify_ce_low);
-    d.oe(true);
-    bool pass = true;
-    for (uint32_t a = 0; a < b.s.size; a++) {
-        d.address(a);
-        d.wait(1);
-        if (d.read() != 0xFF) {
-            pass = false;
-            break;
-        }
-    }
-    d.ce(false);
-    d.oe(false);
-    d.vpp(LOGIC_HIGH);
-    d.wait(2);
-    return pass;
 }
 
 void run_eprom27c_tests(void) {

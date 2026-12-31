@@ -695,9 +695,8 @@ static void hv_we_pulse(Bench& b, uint32_t a, uint64_t us) {
     b.d.oe_hv(LOGIC_LOW);
 }
 
-/* HY29F040A.pdf p.4 Table 1 note 3 and Memory_Datasheets/16/MBM29F002.pdf
- * p.10 Table 2 note 3: /WE can be VIL in a read; /OE high then starts the
- * write. */
+/* HY29F040A.pdf p.4 Table 1 note 3: /WE can be VIL in a read; /OE high then
+ * starts the write. */
 static void ref_read_with_we_low(const NorSpec& s) {
     Bench b(s);
     b.c.mem[0x1234] = 0xA5;
