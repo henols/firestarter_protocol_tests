@@ -604,8 +604,6 @@ void test_w29c020c_hardware_product_id(void) {
     ASSERT_CLEAN(b.c);
 }
 
-/* ------------------------------------------------------------ SST29EE010 */
-
 /* AT29C010A.pdf p.4: the optional chip erase, "see Software Chip Erase
  * application note". Note 0550B p.1: AA/55/80/AA/55/10, tEC 20 ms max. */
 void test_at29c010a_chip_erase(void) {
@@ -844,8 +842,9 @@ void test_at29c256_power_up_write_inhibit(void) {
  *   - step_us and pulse_us are 1 us. The setup, hold and pulse minimums of
  *     the AC write tables (tAS, tCS, tOES, tDS 0-50 ns, tWP 70-120 ns, tWPH
  *     100 ns) are shorter. The row has one byte, and the whole row is
- *     shorter than the shortest byte load cycle time (SST29EE010.pdf p.11
- *     TBLC 100 us max), so the load of the byte is still open at the end.
+ *     shorter than the shortest byte load cycle time of the parts
+ *     (AT29C010A.pdf p.9 tBLC 150 us max), so the load of the byte is still
+ *     open at the end.
  *   - did: the part took the byte of the write cycle into a load
  *     (PageFlash::bytes_loaded), or it erased the array (chip_erases). */
 static TruthAdapter page_flash_truth_adapter(const PageFlashSpec& spec) {
