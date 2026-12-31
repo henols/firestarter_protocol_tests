@@ -26,6 +26,15 @@ extern "C" {
 #include "../../socket/socket.h"
 #include "rows.h"
 
+/* The wire value of the flag. A firmware whose CF_FLAGS_MASK does not have
+   0x1000 refuses a frame with this bit (MSG_ERR_BAD_COMMAND, reason FLAGS), so
+   the flag needs a firmware that defines it. This adapter calls the handlers
+   directly and does not run the frame decoder, so it does not show that
+   refusal. */
+#ifndef FLAG_MARGIN_MODE
+#define FLAG_MARGIN_MODE 0x1000
+#endif
+
 /* ---- The board under the firmware ---------------------------------------- */
 
 namespace {
@@ -348,7 +357,8 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     h->bus_config = bus_config_of(row->pins.bus);
     h->ctrl_flags = (uint16_t)(((options & OPT_CAN_ERASE) ? FLAG_CAN_ERASE : 0) |
                                ((options & OPT_SKIP_SDP_UNLOCK) ? FLAG_SKIP_SDP_UNLOCK : 0) |
-                               ((options & OPT_UNLOCK_555) ? FLAG_UNLOCK_555 : 0));
+                               ((options & OPT_UNLOCK_555) ? FLAG_UNLOCK_555 : 0) |
+                               ((options & OPT_MARGIN_MODE) ? FLAG_MARGIN_MODE : 0));
     h->vpp_mv = row->vpp_mv;
     h->pulse_delay = row->pulse_us;
     h->page_size = row->page_size;
