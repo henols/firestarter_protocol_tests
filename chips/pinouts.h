@@ -207,6 +207,61 @@ inline Pinout PINOUT_I2732A() {
             0};
 }
 
+/* Memory_Datasheets/47/M2732A_INTEL.pdf p.1 Figure 2 Configuration */
+inline Pinout PINOUT_M2732A_INTEL() {
+    return {"Memory_Datasheets/47/M2732A_INTEL.pdf p.1 Figure 2 Configuration",
+            24,
+            {
+                "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2", "GND", "DQ3",
+                "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE/VPP", "A11", "A9", "A8", "VCC",
+            },
+            0};
+}
+
+/* Memory_Datasheets/30/MBM2732.pdf p.1 PIN ASSIGNMENT */
+inline Pinout PINOUT_MBM2732() {
+    return {"Memory_Datasheets/30/MBM2732.pdf p.1 PIN ASSIGNMENT",
+            24,
+            {
+                "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2", "GND", "DQ3",
+                "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE/VPP", "A11", "A9", "A8", "VCC",
+            },
+            0};
+}
+
+/* Memory_Datasheets/47/MBM2732A.pdf p.1 PIN ASSIGNMENT */
+inline Pinout PINOUT_MBM2732A() {
+    return {"Memory_Datasheets/47/MBM2732A.pdf p.1 PIN ASSIGNMENT",
+            24,
+            {
+                "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2", "GND", "DQ3",
+                "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE/VPP", "A11", "A9", "A8", "VCC",
+            },
+            0};
+}
+
+/* Memory_Datasheets/47/NMC2732.pdf p.1 Dual-In-Line Package */
+inline Pinout PINOUT_NMC2732() {
+    return {"Memory_Datasheets/47/NMC2732.pdf p.1 Dual-In-Line Package",
+            24,
+            {
+                "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2", "GND", "DQ3",
+                "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE/VPP", "A11", "A9", "A8", "VCC",
+            },
+            0};
+}
+
+/* Memory_Datasheets/47/NMC27C32.pdf p.2 Connection Diagram */
+inline Pinout PINOUT_NMC27C32() {
+    return {"Memory_Datasheets/47/NMC27C32.pdf p.2 Connection Diagram",
+            24,
+            {
+                "A7", "A6", "A5", "A4", "A3", "A2", "A1", "A0", "DQ0", "DQ1", "DQ2", "GND", "DQ3",
+                "DQ4", "DQ5", "DQ6", "DQ7", "CE", "A10", "OE/VPP", "A11", "A9", "A8", "VCC",
+            },
+            0};
+}
+
 /* 2764A.pdf p.1 Figure 2 Pin Configurations */
 inline Pinout PINOUT_I2764A() {
     return {"2764A.pdf p.1 Figure 2 Pin Configurations",
