@@ -63,6 +63,11 @@ enum Option : uint16_t {
     OPT_SKIP_SDP_UNLOCK = 1 << 1, /* the row has no software data protection */
     OPT_UNLOCK_555 = 1 << 2,      /* the part decodes the unlock cycles at 555h and 2AAh */
     OPT_MARGIN_MODE = 1 << 3,     /* the programming flowchart sets and resets MARGIN MODE */
+    /* The datasheet programming algorithm of the row: the pulse count and
+       the overprogram pulse. At most one of them. */
+    OPT_X25_3X = 1 << 4,          /* 25 pulses, overprogram 3X */
+    OPT_X15_4X = 1 << 5,          /* 15 pulses, overprogram 4X, also at the limit */
+    OPT_X20_1X = 1 << 6,          /* 20 pulses, overprogram 1X */
 };
 
 /* The pin map of a row. */
@@ -224,8 +229,8 @@ static const Row kRows[] = {
     {"AM29F002BT", P06_NOR_FLASH, HOST_AM29F002BT, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0x01B0},
     {"SST39SF040", P06_NOR_FLASH, HOST_SST39SF040, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0xBFB7},
     {"AM29F040B", P06_NOR_FLASH, HOST_AM29F040B, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0x01A4},
-    {"I2764A", P07_EPROM_28PIN, HOST_I2764A, OPT_NONE, OPT_NONE, 12000, 1000, 0, 0x8908},
-    {"M5L2764K", P07_EPROM_28PIN, HOST_M5L2764K, OPT_NONE, OPT_NONE, 21000, 1000, 0, 0},
+    {"I2764A", P07_EPROM_28PIN, HOST_I2764A, OPT_X25_3X, OPT_X25_3X, 12000, 1000, 0, 0x8908},
+    {"M5L2764K", P07_EPROM_28PIN, HOST_M5L2764K, OPT_X15_4X, OPT_X15_4X, 21000, 1000, 0, 0},
     {"AM27C256", P07_EPROM_28PIN, HOST_AM27C256, OPT_NONE, OPT_NONE, 13000, 100, 0, 0x0110},
     {"M27C512", P07_EPROM_28PIN, HOST_M27C512, OPT_MARGIN_MODE, OPT_NONE, 12500, 100, 0, 0x203D},
     {"W27C512", P07_EPROM_28PIN, HOST_W27C512, OPT_CAN_ERASE, OPT_CAN_ERASE, 12000, 100, 0, 0xDA08},
