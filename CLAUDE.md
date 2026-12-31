@@ -15,3 +15,10 @@ rules, and `docs/EXTEND.md` before you add a chip, a shield or a programmer.
 - Run `./ptest selftest` before each commit. After a change in `chips/`,
   `socket/`, `shields/` or `protocols/`, also run `./ptest all` and compare the
   report with the one from before.
+- `./ptest all` tests the firmware at `../firestarter_fw`. Give `--fw PATH` for
+  another checkout. CI runs only `./ptest selftest`. The manual `firmware.yml`
+  workflow runs the tests on a branch, tag or commit of `firestarter_fw`.
+- `adapters/firestarter/rows.h` is not datasheet data. It is a hand copy of
+  the rows of `firestarter_app/firestarter/data/chip_database.json` that the
+  host sends for the baseline chips. No check compares the two. When the app
+  database changes the row of a baseline chip, change it here too.
