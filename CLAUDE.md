@@ -20,5 +20,6 @@ rules, and `docs/EXTEND.md` before you add a chip, a shield or a programmer.
   workflow runs the tests on a branch, tag or commit of `firestarter_fw`.
 - `adapters/firestarter/rows.h` is not datasheet data. It is a hand copy of
   the rows of `firestarter_app/firestarter/data/chip_database.json` that the
-  host sends for the baseline chips. No check compares the two. When the app
+  host sends for the baseline chips. No CI compares the two:
+  `tools/check_protocol_rows.py` in the meta repository does. When the app
   database changes the row of a baseline chip, change it here too.
