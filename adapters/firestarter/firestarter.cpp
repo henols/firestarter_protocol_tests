@@ -16,7 +16,7 @@
 #include "memory.h"
 #include "messages.h"
 #include "operation_utils.h"
-#include "rurp_register_utils.h"
+#include "rurp_shield.h"
 
 /* The host sends the boot block lockout of a 0x05 row on bit 0x800, the bit
  * of FLAG_UNLOCK_555. A firmware without the name ignores the bit on 0x05. */
@@ -31,7 +31,14 @@ extern "C" {
 #include "../../harness/programmer.h"
 #include "../../shields/rurp_board.h"
 #include "../../socket/socket.h"
+#include "perf.h"
 #include "rows.h"
+
+/* The shadow registers of the firmware (fw_registers.cpp). */
+extern uint8_t lsb_address;
+extern uint8_t msb_address;
+extern rurp_register_t control_register;
+extern uint32_t regulator_off_ms;
 
 /* The wire value of the flag. A firmware whose CF_FLAGS_MASK does not have
    0x1000 refuses a frame with this bit (MSG_ERR_BAD_COMMAND, reason FLAGS), so
@@ -115,33 +122,75 @@ void power_on() {
 
 extern "C" {
 
-void rurp_write_data_buffer(uint8_t data) { g_shield->drive_data(data); }
-void rurp_set_data_output() { g_shield->drive_data_last(); }
-void rurp_set_data_input() { g_shield->release_data(); }
-uint8_t rurp_read_data_buffer() { return ds::sample_data(); }
-uint16_t rurp_read_voltage_mv() { return g_shield->measure_rail_mv(); }
+void rurp_write_data_buffer(uint8_t data) {
+    PERF_CHARGE(P_DATA_WRITE);
+    g_shield->drive_data(data);
+}
+
+void rurp_set_data_output() {
+    PERF_CHARGE(P_DATA_OUTPUT);
+    g_shield->drive_data_last();
+}
+
+void rurp_set_data_input() {
+    PERF_CHARGE(P_DATA_INPUT);
+    g_shield->release_data();
+}
+
+/* The socket adds 1 us to the clock for each read. */
+uint8_t rurp_read_data_buffer() {
+    PERF_CHARGE(P_DATA_READ);
+    PERF_WAIT(1);
+    return ds::sample_data();
+}
+
+uint16_t rurp_read_voltage_mv() {
+    PERF_CHARGE(P_VOLTAGE);
+    return g_shield->measure_rail_mv();
+}
 
 void rurp_set_control_pin(uint8_t pin, uint8_t state) {
     if (const uint8_t latch = latch_of(pin)) {
+        PERF_CHARGE(P_LATCH_ENABLE);
         g_shield->latch_enable(latch, state != 0);
     } else if (pin == OUTPUT_ENABLE) {
+        PERF_CHARGE(P_OE);
         g_shield->set_oe(state != 0);
     } else if (pin == CHIP_ENABLE) {
+        PERF_CHARGE(P_CE);
         g_shield->set_ce(state != 0);
     }
 }
+
+#if defined(RURP_HAS_LATCH_WRITE)
+/* A board that writes a latch in its own code: the byte on D0..D7, then one
+ * pulse of the latch enable, with no delay. */
+void rurp_latch_write(uint8_t reg, uint8_t data) {
+    const uint8_t latch = latch_of(reg);
+    if (!latch) {
+        return;
+    }
+    PERF_CHARGE(P_LATCH_WRITE);
+    g_shield->drive_data(data);
+    g_shield->latch_enable(latch, true);
+    g_shield->latch_enable(latch, false);
+}
+#endif
 
 uint16_t rurp_read_vcc_mv() { return 5000; }
 long rurp_get_bandgap_adc_reading() { return 0; }
 uint8_t rurp_user_button_pressed() { return 0; }
 void rurp_watchdog_start() {}
-void rurp_watchdog_reset() {}
+void rurp_watchdog_reset() { PERF_CHARGE(P_WATCHDOG); }
 void rurp_board_setup() {}
 void rurp_load_config() {}
 void rurp_save_config(rurp_configuration_t*) {}
 void rurp_validate_config(rurp_configuration_t*) {}
 rurp_configuration_t* rurp_get_config() { return &g_config; }
-bool rurp_serial_port_host_gone() { return false; }
+bool rurp_serial_port_host_gone() {
+    PERF_CHARGE(P_HOST_GONE);
+    return false;
+}
 void op_reset_timeout() {}
 
 /* The operator set the voltage with the potentiometer. */
@@ -150,6 +199,13 @@ rurp_vpp_result_t rurp_set_vpp_target_mv(uint16_t, uint16_t, uint16_t) { return 
 void rurp_disable_vpp_control(void) {}
 
 }  // extern "C"
+
+#ifdef SERIAL_ON_IO
+/* A board whose serial port shares the data bus switches the UART off the
+ * bus for a command, and back on to send. */
+void rurp_set_programmer_mode() { PERF_CHARGE(P_PROGRAMMER_MODE); }
+void rurp_set_communication_mode() { PERF_CHARGE(P_COMMUNICATION_MODE); }
+#endif
 
 /* ArduinoFake declares this operator and does not define it. */
 Serial_::operator bool() { return true; }
@@ -162,10 +218,24 @@ namespace {
 struct SocketClock : FunctionFake {
     static FunctionFake& m() { return getArduinoFakeContext()->Mocks->Function.get(); }
 
-    unsigned long millis(void) override { return (unsigned long)(ds::now_us() / 1000ULL); }
-    unsigned long micros(void) override { return (unsigned long)ds::now_us(); }
-    void delay(unsigned long ms) override { ds::elapse_us((uint64_t)ms * 1000ULL); }
-    void delayMicroseconds(unsigned int us) override { ds::elapse_us(us); }
+    unsigned long millis(void) override {
+        PERF_CHARGE(P_MILLIS);
+        return (unsigned long)(ds::now_us() / 1000ULL);
+    }
+    unsigned long micros(void) override {
+        PERF_CHARGE(P_MICROS);
+        return (unsigned long)ds::now_us();
+    }
+    void delay(unsigned long ms) override {
+        PERF_CHARGE(P_DELAY_MS);
+        PERF_WAIT((uint64_t)ms * 1000ULL);
+        ds::elapse_us((uint64_t)ms * 1000ULL);
+    }
+    void delayMicroseconds(unsigned int us) override {
+        PERF_CHARGE(P_DELAY_US);
+        PERF_WAIT(us);
+        ds::elapse_us(us);
+    }
 
     void init(void) override { m().init(); }
     void loop(void) override { m().loop(); }
@@ -274,6 +344,9 @@ void write_blocks(firestarter_handle_t* h, uint32_t start, const std::vector<uin
     if (h->firestarter_operation_init) {
         h->firestarter_operation_init(h);
     }
+#if PTEST_PERF
+    ds::firestarter::perf::phase(ds::firestarter::perf::PHASE_TRANSFER);
+#endif
     for (size_t at = 0; h->firestarter_operation_main && at < data.size() && !failed(); at += DATA_BUFFER_SIZE) {
         const size_t n = std::min<size_t>(data.size() - at, DATA_BUFFER_SIZE);
         h->address = start + (uint32_t)at;
@@ -281,6 +354,9 @@ void write_blocks(firestarter_handle_t* h, uint32_t start, const std::vector<uin
         memcpy(h->data_buffer, data.data() + at, n);
         h->firestarter_operation_main(h);
     }
+#if PTEST_PERF
+    ds::firestarter::perf::phase(ds::firestarter::perf::PHASE_END);
+#endif
     if (!failed() && h->firestarter_operation_end) {
         h->firestarter_operation_end(h);
     }
@@ -344,42 +420,20 @@ public:
 
     void reset(Board& board) override;
     Outcome run(const Request& request, const std::vector<uint8_t>& data) override;
+
+#if PTEST_PERF
+    std::string statistics() override { return perf::statistics(); }
+#endif
 };
 
-void Firestarter::reset(Board& board) {
-    g_shield = static_cast<RurpBoard*>(&board);
-    power_on();
-    using namespace fakeit;
-    static SocketClock clock;
-    ArduinoFakeReset();
-    getArduinoFakeContext()->Instances->Function = &clock;
-    g_serial.clear();
-    g_ack = 0;
-    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(uint8_t))).AlwaysDo([](uint8_t b) -> size_t {
-        g_serial.push_back(b);
-        return 1;
-    });
-    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(const uint8_t*, size_t)))
-        .AlwaysDo([](const uint8_t* data, size_t count) -> size_t {
-            g_serial.insert(g_serial.end(), data, data + count);
-            return count;
-        });
-    When(Method(ArduinoFake(Serial), flush)).AlwaysReturn();
-    /* The host answers "OK" each time that the firmware waits for it. */
-    When(Method(ArduinoFake(Serial), available)).AlwaysReturn(2);
-    When(Method(ArduinoFake(Serial), peek)).AlwaysDo([]() { return (int)"OK"[g_ack % 2]; });
-    When(Method(ArduinoFake(Serial), read)).AlwaysDo([]() { return (int)"OK"[g_ack++ % 2]; });
-}
+const char* const kOperationName[OP_COUNT] = {"read",        "write",    "erase",      "chip_id",
+                                              "lock_status", "sdp_lock", "sdp_unlock", "ram_test"};
 
-Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& data) {
-    const Row* row = find(request.chip);
-    if (!row) {
-        throw Unsupported{"the chip database has no row for " + request.chip};
-    }
+/* The handle of a command, as the command decoder fills it from the frame
+ * of the host. */
+void fill_handle(firestarter_handle_t* h, const Row* row, const Request& request) {
     const uint16_t options = (uint16_t)((request.op == OP_ERASE ? row->erase_options : row->options) |
                                         (request.skip_sdp_unlock ? OPT_SKIP_SDP_UNLOCK : 0));
-    static firestarter_handle_t handle;
-    firestarter_handle_t* h = &handle;
     memset(h, 0, sizeof(*h));
     h->protocol = row->protocol;
     h->cmd = command_of(request.op);
@@ -400,8 +454,62 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     h->chip_id = request.chip_id ? request.chip_id : row->chip_id;
     h->address = request.start;
     h->response_code = RESPONSE_CODE_OK;
+}
+
+void Firestarter::reset(Board& board) {
+    g_shield = static_cast<RurpBoard*>(&board);
+    power_on();
+    using namespace fakeit;
+    static SocketClock clock;
+    ArduinoFakeReset();
+    getArduinoFakeContext()->Instances->Function = &clock;
+    g_serial.clear();
+    g_ack = 0;
+    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(uint8_t))).AlwaysDo([](uint8_t b) -> size_t {
+        PERF_CHARGE(P_SERIAL_WRITE);
+        PERF_CHARGE(P_SERIAL_BYTE);
+        g_serial.push_back(b);
+        return 1;
+    });
+    When(OverloadedMethod(ArduinoFake(Serial), write, size_t(const uint8_t*, size_t)))
+        .AlwaysDo([](const uint8_t* data, size_t count) -> size_t {
+            PERF_CHARGE(P_SERIAL_WRITE);
+            PERF_CHARGE_N(P_SERIAL_BYTE, count);
+            g_serial.insert(g_serial.end(), data, data + count);
+            return count;
+        });
+    When(Method(ArduinoFake(Serial), flush)).AlwaysReturn();
+    /* The host answers "OK" each time that the firmware waits for it. */
+    When(Method(ArduinoFake(Serial), available)).AlwaysDo([]() {
+        PERF_CHARGE(P_SERIAL_READ);
+        return 2;
+    });
+    When(Method(ArduinoFake(Serial), peek)).AlwaysDo([]() {
+        PERF_CHARGE(P_SERIAL_READ);
+        return (int)"OK"[g_ack % 2];
+    });
+    When(Method(ArduinoFake(Serial), read)).AlwaysDo([]() {
+        PERF_CHARGE(P_SERIAL_READ);
+        return (int)"OK"[g_ack++ % 2];
+    });
+#if PTEST_PERF
+    perf::reset_test();
+#endif
+}
+
+Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& data) {
+    const Row* row = find(request.chip);
+    if (!row) {
+        throw Unsupported{"the chip database has no row for " + request.chip};
+    }
+    static firestarter_handle_t handle;
+    firestarter_handle_t* h = &handle;
+    fill_handle(h, row, request);
     g_shield->start_command(row->vpp_mv);
     g_serial.clear();
+#if PTEST_PERF
+    perf::begin_command(kOperationName[request.op]);
+#endif
 
     Outcome out;
     configure_memory(h);
@@ -411,6 +519,9 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
         } else {
             h->address = request.start;
             out.finished = false;
+#if PTEST_PERF
+            perf::phase(perf::PHASE_TRANSFER);
+#endif
             for (uint32_t pass = 0; pass < kMaxPasses && !out.finished; pass++) {
                 out.finished = dispatch(h);
             }
@@ -420,6 +531,9 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     if (attached()) {
         attached()->finish(now_us());
     }
+#if PTEST_PERF
+    perf::phase(perf::PHASE_END);
+#endif
     command_done();
 
     for (const Frame& f : frames()) {
@@ -432,10 +546,38 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
             out.lock_decoded = f.params[1];
         }
     }
+#if PTEST_PERF
+    size_t bytes = request.op == OP_WRITE ? data.size() : 0;
+    for (const Frame& f : frames()) {
+        bytes += f.id == MSG_DATA_CHUNK ? f.params.size() : 0;
+    }
+    perf::end_command((uint32_t)bytes, out.failed);
+#endif
     return out;
 }
 
 }  // namespace
+
+#if PTEST_PERF
+/* For the calibration program: the handle of a command on a chip of
+ * rows.h, set up by configure_memory() on `board`, with no command run. */
+firestarter_handle_t* calibration_handle(const std::string& chip, Operation op, Board& board) {
+    const Row* row = find(chip);
+    if (!row) {
+        return nullptr;
+    }
+    programmer().reset(board);
+    static firestarter_handle_t handle;
+    Request request;
+    request.chip = chip;
+    request.op = op;
+    fill_handle(&handle, row, request);
+    g_shield->start_command(row->vpp_mv);
+    configure_memory(&handle);
+    return &handle;
+}
+#endif
+
 }  // namespace firestarter
 
 Programmer& programmer() {

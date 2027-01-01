@@ -21,6 +21,29 @@ only.
   (`socket/board.h`). It gives the level of each socket pin, and calls
   `board_changed()` after each change.
 
+## An MCU board
+
+The simulated time has one cost table for each MCU board.
+
+1. In `adapters/firestarter/mcu/<board>.h`, write the table: the board, the
+   CPU, whether bench measurements calibrate it, and the source of the
+   values. Give the cost of each primitive (`perf.h`) and the self cost of
+   each firmware function that runs often. A cost of 0 is valid, for example
+   for an inlined function. Write the source and the method in the comment
+   of the table.
+2. In `adapters/firestarter/CMakeLists.txt`, add the board to `MCU_BOARDS`,
+   with the firmware options of the board (`platformio.ini` of the firmware)
+   that change the code path or the waits. If an option needs a board
+   function, supply it in `firestarter.cpp` as a primitive.
+3. Select the table in `perf.cpp`, and add the board to `MCU_BOARDS` in
+   `ptest`.
+4. Bench measurements go in `kBench`, with the calls of `calibrate.cpp`.
+   `./ptest calibrate --perf-board <board>` prints the simulated time of each
+   call next to the measured one. `calibrate.cpp --tree` prints the functions
+   and primitives of each call, to find the self costs.
+5. Run `./ptest all`. The section "Without a cost" of the report lists each
+   hot function and primitive that the table does not have.
+
 ## Another programmer or firmware
 
 Write a directory in `adapters/` with a class that has the interface

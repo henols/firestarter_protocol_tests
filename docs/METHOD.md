@@ -70,6 +70,37 @@ than the time on a real board:
 - They cannot check a maximum time that depends on the speed of the
   microcontroller, such as the byte-load time of a page write.
 
+### Simulated time
+
+A timed run gives an estimate of the time on a real board. It is a statistic
+for the report. It never changes the state of a test, and the states come
+only from the run without costs.
+
+- One timed build for each MCU board. It compiles the firmware with the
+  options of that board that change the code path or the waits: the buffer
+  size, the default read strobe, the streamed read, the latch write of the
+  board, the serial port on the data bus (`adapters/firestarter/CMakeLists.txt`).
+- Each board function that the adapter supplies adds the cost of its
+  primitive to the clock (`adapters/firestarter/perf.h`).
+- Each call of a firmware function adds its self cost. The firmware sources
+  are compiled with `-finstrument-functions`. The compiler also instruments
+  a function where it is inlined, so the count follows the source, not the
+  inlining of the host compiler. The cost table has the name of the function
+  as key.
+- The costs move the clock. A poll loop therefore makes as many polls as on
+  the board.
+- The explicit waits keep their nominal time: the delays, and 1 us for each
+  read of the data bus.
+- The chip models use the datasheet maximum of each program and erase time.
+  A real part is often faster, so a poll can end earlier on the bench.
+- A function that runs at least once per byte and has no cost, and each
+  primitive that runs and has no cost, add no time. The report lists them.
+
+The report gives the microseconds per byte of the command with the most bytes
+in the read tests and in the write tests. A timed run can also break a rule
+that the run without costs keeps, for example a maximum pulse width. The
+report lists these runs. They show where the speed of a board can matter.
+
 ## Limits of a shield
 
 A chip reports only which signal is wrong. The board decides if any firmware

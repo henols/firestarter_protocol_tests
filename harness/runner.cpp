@@ -146,11 +146,12 @@ void run(const TestCase& test, const ChipSupport& support, Board& board) {
     for (const uint8_t id : g_result.messages) {
         messages += (messages.empty() ? "" : ",") + std::to_string(id);
     }
+    const std::string statistics = programmer().statistics();
     printf("{\"event\":\"result\",%s,\"state\":\"%s\",\"reason\":%s,\"handler\":%s,\"failures\":%s,"
-           "\"limits\":%s,\"messages\":[%s]}\n",
+           "\"limits\":%s,\"messages\":[%s],\"statistics\":%s}\n",
            id.c_str(), state, json(g_result.unsupported).c_str(),
            json(support.handler).c_str(), json(g_result.failures).c_str(), json(g_result.limits).c_str(),
-           messages.c_str());
+           messages.c_str(), statistics.empty() ? "null" : statistics.c_str());
     fflush(stdout);
 }
 
