@@ -6,6 +6,11 @@
   ./ptest 0x07 write          one operation of one protocol
   ./ptest list                the tests, without running them
   ./ptest selftest            the tests of the test bench itself (needs no firmware)
+  ./ptest calibrate           the bench calls of an MCU board, simulated against measured
+
+The read and write tests also run once for each MCU board with the costs of
+that board on the clock. This gives the simulated time per byte in the
+report. It is a statistic: it never changes the state of a test.
 
 The exit code is 0 when no datasheet rule is broken, 1 when a test fails, and
 2 when the tests cannot run.
@@ -26,6 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 STATES = ("FAIL", "LIMITED", "UNSUPPORTED", "PASS")
+MCU_BOARDS = ("micropetal", "leonardo", "uno", "uno328pb")  # adapters/firestarter/mcu/
+PERF_OPERATIONS = ("write", "read")
 OPERATIONS = ("read", "write", "erase", "chip_id", "lock_status", "sdp_lock", "sdp_unlock", "ram_test")
 TIMEOUT_S = 600
 MAX_TIMEOUTS = 2  # for one protocol on one shield
@@ -243,7 +250,192 @@ def markdown(report):
     if skipped:
         out += ["## Not supported", "", markdown_table([["protocol", "operation", "chip", "shield", "reason"]] +
                                                        [[*k, code(v)] for k, v in skipped.items()]), ""]
+    if "perf" in report:
+        out += [perf_markdown(report["perf"], report["timed_changes"], report.get("perf_differences"),
+                              report.get("perf_baseline")), ""]
     return "\n".join(out)
+
+
+# ---- The simulated time -----------------------------------------------------
+
+
+def perf_key(row):
+    return row["protocol"], row["chip"], row["shield"], row["board"], row["operation"]
+
+
+def hidden(name):
+    """A name of the C++ library or of the compiler, not of the firmware."""
+    return "::" in name or name.startswith("std") or name.startswith("__")
+
+
+def perf_rows(results):
+    """One row for each protocol, chip, shield, board and operation: the
+    command with the most bytes that did not fail, in the tests of that
+    operation."""
+    best, boards, problems = {}, {}, set()
+    for r in results:
+        stats = r.get("statistics")
+        if not stats:
+            continue
+        boards[stats["mcu"]] = {k: stats[k] for k in ("cpu", "calibrated", "source")}
+        if stats["problem"]:
+            problems.add(f"{stats['mcu']}: {stats['problem']}")
+        for c in stats["commands"]:
+            if c["op"] != r["operation"] or c["failed"] or not c["bytes"]:
+                continue
+            key = r["protocol"], r["chip"], r["shield"], stats["mcu"], r["operation"]
+            if key not in best or c["bytes"] > best[key][1]["bytes"]:
+                best[key] = (r, c)
+    rows = []
+    for (protocol, chip, shield, board, operation), (r, c) in best.items():
+        n = c["bytes"]
+        t = c["transfer"]
+        uncosted = sorted(name for name, (count, cost) in c["calls"].items()
+                          if cost is None and count >= n and not hidden(name))
+        uncosted += sorted("primitive " + name for name, (count, cost) in c["primitives"].items() if cost is None)
+        rows.append({"protocol": protocol, "chip": chip, "shield": shield, "board": board, "operation": operation,
+                     "test": r["test"], "bytes": n,
+                     "us_per_byte": round((t["primitive"] + t["call"] + t["wait"]) / n, 3),
+                     "primitive_us_per_byte": round(t["primitive"] / n, 3),
+                     "call_us_per_byte": round(t["call"] / n, 3),
+                     "wait_us_per_byte": round(t["wait"] / n, 3),
+                     "command_overhead_us": round(sum(c[p][k] for p in ("setup", "end") for k in c[p]), 3),
+                     "uncosted": uncosted})
+    rows.sort(key=lambda row: (row["protocol"], PERF_OPERATIONS.index(row["operation"]), row["chip"], row["shield"],
+                               MCU_BOARDS.index(row["board"]) if row["board"] in MCU_BOARDS else 99))
+    return {"boards": boards, "problems": sorted(problems), "rows": rows}
+
+
+def timed_changes(results, timed):
+    """The timed tests whose state is not the state of the test. Information
+    only: the state of a test comes from the untimed run."""
+    state = {key(r): r["state"] for r in results}
+    changes = []
+    for r in timed:
+        before = state.get(key(r))
+        if before and r["state"] != before:
+            rules = sorted({f["rule"] for f in r["failures"] + r["limits"]})
+            changes.append({"protocol": r["protocol"], "operation": r["operation"], "chip": r["chip"],
+                            "test": r["test"], "shield": r["shield"], "board": r["statistics"]["mcu"]
+                            if r.get("statistics") else "?", "state": before, "timed_state": r["state"],
+                            "rules": rules})
+    return changes
+
+
+def perf_differences(perf, baseline):
+    """The rows whose us per byte differ from the same row of an older report."""
+    old = {perf_key(row): row for row in baseline.get("perf", {}).get("rows", [])}
+    out = []
+    for row in perf["rows"]:
+        before = old.get(perf_key(row))
+        if before and abs(row["us_per_byte"] - before["us_per_byte"]) >= 0.05:
+            out.append({**{k: row[k] for k in ("protocol", "chip", "shield", "board", "operation")},
+                        "before": before["us_per_byte"], "after": row["us_per_byte"],
+                        "change": round(row["us_per_byte"] - before["us_per_byte"], 3)})
+    return out
+
+
+def perf_cell(row):
+    return (f"{row['us_per_byte']:.1f} ({row['primitive_us_per_byte']:.1f} / {row['call_us_per_byte']:.1f} / "
+            f"{row['wait_us_per_byte']:.1f})")
+
+
+def perf_markdown(perf, changes, differences, baseline_name):
+    boards = [b for b in MCU_BOARDS if b in perf["boards"]]
+    out = ["## Simulated time", "",
+           "The read and write tests ran once more for each MCU board, with the cost of each board primitive and of "
+           "each firmware call on the clock (adapters/firestarter/mcu/). A cell gives the simulated us per byte of "
+           "the command with the most bytes, and in brackets its parts: board primitives / firmware calls / explicit "
+           "waits. The chip models wait the datasheet maximum of each program and erase time. A short write also "
+           "carries the fixed waits of its command, for example the VPP setup of an EPROM write. This is a "
+           "statistic: it does not change the state of a test.", ""]
+    out += [f"- {b}: {perf['boards'][b]['cpu']}. "
+            + ("Calibrated" if perf["boards"][b]["calibrated"] else "**Uncalibrated**")
+            + f": {perf['boards'][b]['source']}." for b in boards] + [""]
+    header = ["protocol", "chip", "shields", "bytes"] + [b if perf["boards"][b]["calibrated"] else f"{b} (uncalibrated)"
+                                                         for b in boards]
+    for operation in PERF_OPERATIONS:
+        cells = collections.defaultdict(dict)
+        for row in perf["rows"]:
+            if row["operation"] == operation:
+                cells[row["protocol"], row["chip"]][row["shield"], row["board"]] = (perf_cell(row), row["bytes"])
+        if not cells:
+            continue
+        table = [header]
+        for (protocol, chip), by in cells.items():
+            # One row for the shields with the same cells.
+            groups = collections.OrderedDict()
+            for shield in sorted({s for s, _ in by}):
+                values = tuple(by.get((shield, b), ("-", None)) for b in boards)
+                groups.setdefault(values, []).append(shield)
+            for values, shields in groups.items():
+                sizes = {n for _, n in values if n is not None}
+                size = str(sizes.pop()) if len(sizes) == 1 else "various"
+                table.append([protocol, chip, ", ".join(shields), size, *(cell for cell, _ in values)])
+        out += [f"### {operation.capitalize()}: us per byte", "", markdown_table(table), ""]
+    uncosted = collections.defaultdict(lambda: collections.defaultdict(set))
+    for row in perf["rows"]:
+        for name in row["uncosted"]:
+            uncosted[row["board"]][name].add(f"{row['protocol']} {row['operation']}")
+    if uncosted:
+        out += ["### Without a cost", "",
+                "These firmware functions run at least once per byte, or these board primitives run, and the table of "
+                "the board has no cost for them. They add no time to the cells above.", ""]
+        for board in boards:
+            for name, where in sorted(uncosted[board].items()):
+                out.append(f"- {board}: `{name}` ({', '.join(sorted(where))})")
+        out.append("")
+    if perf["problems"]:
+        out += ["### Problems", "", *(f"- {p}" for p in perf["problems"]), ""]
+    if changes:
+        # One row for the tests and shields with the same change.
+        groups = collections.OrderedDict()
+        for c in changes:
+            group = groups.setdefault((c["protocol"], c["operation"], c["chip"], c["board"], c["state"],
+                                       c["timed_state"], ", ".join(c["rules"])), ({}, {}))
+            group[0][c["test"]] = True
+            group[1][c["shield"]] = True
+        out += ["### Timed runs with another state", "",
+                "With the costs on the clock, these tests ended in another state. This does not change their state "
+                "above. It shows where the speed of the board can matter.", "",
+                markdown_table([["protocol", "operation", "chip", "board", "tests", "shields", "state", "timed",
+                                 "rules"]]
+                               + [[protocol, operation, chip, board, ", ".join(tests), ", ".join(sorted(shields)),
+                                   state, timed, rules]
+                                  for (protocol, operation, chip, board, state, timed, rules), (tests, shields)
+                                  in groups.items()]), ""]
+    if differences is not None:
+        out += [f"### Against {baseline_name}", ""]
+        out += [markdown_table([["protocol", "operation", "chip", "shield", "board", "before", "after", "change"]]
+                               + [[d["protocol"], d["operation"], d["chip"], d["shield"], d["board"],
+                                   f"{d['before']:.1f}", f"{d['after']:.1f}", f"{d['change']:+.1f}"]
+                                  for d in differences]) if differences else "No row changed.", ""]
+    return "\n".join(out)
+
+
+def run_timed(build_dir, boards, options, jobs):
+    """The read and write tests of each board, with its costs on the clock."""
+    timed = []
+    operation = options[options.index("--op") + 1] if "--op" in options else None
+    rest = [o for i, o in enumerate(options) if o != "--op" and (i == 0 or options[i - 1] != "--op")]
+    for board in boards:
+        program = build_dir / f"protocol_tests_perf_{board}"
+        for op in PERF_OPERATIONS:
+            if operation and operation != op:
+                continue
+            try:
+                timed += run_tests(program, [*rest, "--op", op], jobs)
+            except Stop:
+                pass  # no test of this operation matches
+    return timed
+
+
+def calibrate(fw, boards):
+    directory = build(fw, [f"perf_calibrate_{b}" for b in boards])
+    for board in boards:
+        done = run([directory / f"perf_calibrate_{board}"])
+        print(done.stdout + done.stderr)
+    return 0
 
 
 # ---- The commands -----------------------------------------------------------
@@ -271,23 +463,39 @@ def selftest():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", metavar="all|0xNN|list|selftest")
+    parser.add_argument("what", metavar="all|0xNN|list|selftest|calibrate")
     parser.add_argument("operation", nargs="?", choices=OPERATIONS)
     parser.add_argument("--fw", type=Path, default=ROOT.parent / "firestarter_fw", help="the firmware checkout (default: %(default)s)")
     parser.add_argument("--shield", choices=("rev0-1", "rev2.0-2.1", "rev2.2-2.3"), help="only this shield")
     parser.add_argument("--chip", help="only this chip, for example W27C512")
     parser.add_argument("--out", type=Path, default=ROOT / "report", help="the directory of the reports (default: %(default)s)")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="the number of parallel runs")
+    parser.add_argument("--no-perf", action="store_true", help="no timed runs, no simulated time in the report")
+    parser.add_argument("--perf-board", choices=MCU_BOARDS, help="the timed runs of this MCU board only")
+    parser.add_argument("--perf-baseline", type=Path, metavar="FILE",
+                        help="an older report.json: show how the simulated time changed")
     args = parser.parse_args()
 
     if args.what == "selftest":
         return selftest()
+    boards = [args.perf_board] if args.perf_board else list(MCU_BOARDS)
+    if args.what == "calibrate":
+        fw = args.fw.resolve()
+        if not (fw / "src/proms").is_dir():
+            raise Stop(f"{fw} is not a checkout of firestarter_fw. Give its path with --fw.")
+        return calibrate(fw, [args.perf_board or "micropetal"])
+    baseline = None
+    if args.perf_baseline:
+        try:
+            baseline = json.loads(args.perf_baseline.read_text())
+        except (OSError, ValueError) as e:
+            raise Stop(f"cannot read the baseline {args.perf_baseline}: {e}")
     options = []
     if args.what not in ("all", "list"):
         try:
             options += ["--protocol", f"0x{int(args.what, 16):02X}"]
         except ValueError:
-            parser.error(f"{args.what!r} is not all, list, selftest or a protocol number such as 0x07")
+            parser.error(f"{args.what!r} is not all, list, selftest, calibrate or a protocol number such as 0x07")
     for name in ("shield", "chip"):
         if getattr(args, name):
             options += [f"--{name}", getattr(args, name)]
@@ -297,7 +505,9 @@ def main():
     fw = args.fw.resolve()
     if not (fw / "src/proms").is_dir():
         raise Stop(f"{fw} is not a checkout of firestarter_fw. Give its path with --fw.")
-    program = build(fw, ["protocol_tests"]) / "protocol_tests"
+    perf = args.what != "list" and not args.no_perf
+    build_dir = build(fw, ["protocol_tests"] + ([f"protocol_tests_perf_{b}" for b in boards] if perf else []))
+    program = build_dir / "protocol_tests"
     if args.what == "list":
         tests = events(run([program, "--list", *options]).stdout)
         print(text_table([["protocol", "operation", "chip", "test", "shield"], *(key(t) for t in tests)]))
@@ -307,16 +517,31 @@ def main():
     names = message_names(fw)
     for r in results:
         r.pop("event", None)
+        r.pop("statistics", None)
         r["message_names"] = [names.get(m, f"0x{m:02X}") for m in r["messages"]]
     count = collections.Counter(r["state"] for r in results)
     report = {"firmware": {"path": str(fw), **git_state(fw)}, "tests": git_state(ROOT), "command": sys.argv[1:],
               "summary": {s: count[s] for s in STATES}, "grid": grid(results), "results": results}
+    if perf:
+        timed = run_timed(build_dir, boards, options, args.jobs)
+        report["perf"] = perf_rows(timed)
+        report["timed_changes"] = timed_changes(results, timed)
+        if baseline is not None:
+            report["perf_baseline"] = str(args.perf_baseline)
+            report["perf_differences"] = perf_differences(report["perf"], baseline)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     (args.out / "report.md").write_text(markdown(report) + "\n")
 
     print(text_table(report["grid"]))
     print("\n" + ", ".join(f"{count[s]} {s}" for s in STATES))
+    if report.get("perf_differences"):
+        print(f"\nsimulated time against {args.perf_baseline}, us per byte:")
+        print(text_table([["protocol", "operation", "chip", "shield", "board", "before", "after", "change"]]
+                         + [[d["protocol"], d["operation"], d["chip"], d["shield"], d["board"], f"{d['before']:.1f}",
+                             f"{d['after']:.1f}", f"{d['change']:+.1f}"] for d in report["perf_differences"]]))
+    elif "perf_differences" in report:
+        print(f"\nsimulated time: no change against {args.perf_baseline}")
     print(f"report: {args.out / 'report.md'}")
     return 1 if count["FAIL"] else 0
 

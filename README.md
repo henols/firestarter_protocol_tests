@@ -14,10 +14,14 @@ from the firmware.
 ./ptest 0x07 write              one operation of one protocol
 ./ptest list                    the tests, without running them
 ./ptest selftest                the tests of the test bench itself
+./ptest calibrate               the bench calls of an MCU board, simulated against measured
 ```
 
 Options: `--fw PATH` (the firmware checkout, default `../firestarter_fw`),
 `--shield rev0-1|rev2.0-2.1|rev2.2-2.3`, `--chip NAME`, `--out DIR`.
+For the simulated time: `--no-perf` (no timed runs), `--perf-board
+micropetal|leonardo|uno|uno328pb` (one MCU board only), `--perf-baseline
+FILE` (an older `report.json`: show the change of the simulated time).
 
 You need Python 3.9 or newer and a C++17 compiler (g++ or clang). If `cmake` is
 not installed, `ptest` gets it into `build/tools`.
@@ -39,6 +43,22 @@ file of the handler.
 
 The exit code is 0 with no failure, 1 with a failure, and 2 when the tests
 cannot run. There is no list of ignored failures.
+
+## The simulated time
+
+The read and write tests run once more for each MCU board (micropetal,
+leonardo, uno, uno328pb). Each timed run compiles the firmware with the
+options of that board, and adds the cost of each board primitive and each
+firmware call to the virtual clock. The section "Simulated time" of
+`report/report.md` gives the simulated microseconds per written byte and per
+read byte, and the parts: board primitives, firmware calls and explicit
+waits. It also lists each hot function and each primitive that has no cost.
+
+The simulated time is a statistic. It never changes the state of a test: the
+states come only from the run without costs. Each board has one cost table in
+`adapters/firestarter/mcu/`. A table without bench measurements is marked
+"uncalibrated" in the report. [docs/METHOD.md](docs/METHOD.md) tells how the
+estimate works.
 
 ## The parts
 

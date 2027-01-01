@@ -74,6 +74,10 @@ public:
      * write. Throws Unsupported (socket.h) for an operation that the
      * programmer does not have. */
     virtual Outcome run(const Request& request, const std::vector<uint8_t>& data) = 0;
+
+    /* After each test: a JSON object with statistics of the test, for the
+     * report, or "" for none. A statistic never changes the state of a test. */
+    virtual std::string statistics() { return ""; }
 };
 
 /* The programmer that is linked into the test program. */
