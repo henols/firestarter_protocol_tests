@@ -15,7 +15,7 @@ UNUSED = {
     "eeprom28c.h": {"erase_pulse", "open_drain_driven", "t_dw", "t_wph", "t_wph2"},
     "eprom27.h": {"erase_final", "no_verify", "page_data", "preprogram", "tA9H", "tA9S", "tCEH", "tEVS", "tQXGL",
                   "verify_ce", "verify_vpp", "vpp_switch"},
-    "intel28f.h": {"id_vpp_high", "tVCS", "tVPEL", "t_whwh2_max", "vpp_switch", "write_while_busy"},
+    "intel28f.h": {"t_whwh2_max", "vpp_switch", "write_while_busy"},
     "nor_flash.h": {"command_during_erase", "cycle_gap", "no_sector_erase", "reset_wait"},
     "page_flash.h": {"id_entry_short", "t_blc"},
     "sram.h": {"dynamic_refresh", "oe_low_in_write", "open_drain_driven"},

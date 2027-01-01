@@ -74,7 +74,7 @@ voltage. The shield translates the VPP and VPE routes to that one signal.
 | 0x0B | 2716, 2732A |
 | 0x0D | AT28C16, AT28C64B, X2864A, AT28C256, AT28C010 |
 | 0x0E | DS1245AB |
-| 0x10 | P28F010, P28F001BX-T |
+| 0x10 | P28F010, MX26C2000, P28F001BX-T |
 | 0x27, 0x28, 0x29 | HM6116, FM1608, HM62256B, HM628128D |
 
 [docs/EXTEND.md](docs/EXTEND.md) tells how to add a chip, a shield or another
