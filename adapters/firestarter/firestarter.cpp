@@ -17,6 +17,12 @@
 #include "messages.h"
 #include "operation_utils.h"
 #include "rurp_register_utils.h"
+
+/* The host sends the boot block lockout of a 0x05 row on bit 0x800, the bit
+ * of FLAG_UNLOCK_555. A firmware without the name ignores the bit on 0x05. */
+#ifndef FLAG_BOOT_BLOCK_LOCKOUT
+#define FLAG_BOOT_BLOCK_LOCKOUT FLAG_UNLOCK_555
+#endif
 #include "rurp_vpp.h"
 extern "C" {
 #include "rurp_voltage_math.h"
@@ -384,6 +390,7 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
                                ((options & OPT_SKIP_SDP_UNLOCK) ? FLAG_SKIP_SDP_UNLOCK : 0) |
                                ((options & OPT_UNLOCK_555) ? FLAG_UNLOCK_555 : 0) |
                                ((options & OPT_MARGIN_MODE) ? FLAG_MARGIN_MODE : 0) |
+                               ((options & OPT_BOOT_BLOCKS) ? FLAG_BOOT_BLOCK_LOCKOUT : 0) |
                                (algorithm_code(options) << FLAG_ALGORITHM_SHIFT));
     h->vpp_mv = row->vpp_mv;
     h->pulse_delay = row->pulse_us;
