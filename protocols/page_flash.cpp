@@ -89,6 +89,32 @@ void erase_with_locked_boot_block(const Part& p) {
     check_erase(chip, target(p, p.spec()), 0x00, Expect().fails().source(p.spec().cite_lockout));
 }
 
+/* A page in a locked boot block keeps its data. The write must fail, also
+ * when DQ7 of the old byte is already the DQ7 of the new byte: here 00h
+ * holds and 55h is written. */
+void write_into_locked_boot_block(const Part& p, bool upper) {
+    PageFlash chip(p.spec());
+    const uint32_t page = p.spec().page_size;
+    const uint32_t start = upper ? p.spec().size - page : 0;
+    chip.lower_boot_block_locked = !upper;
+    chip.upper_boot_block_locked = upper;
+    std::fill(chip.mem.begin(), chip.mem.end(), 0x00);
+    const std::vector<uint8_t> data(page, 0x55);
+    const Target t = target(p, p.spec());
+    Request c = first_command(chip, t, OP_WRITE);
+    c.start = start;
+    run_checked(chip, t, c, Expect().fails().source(p.spec().cite_lockout), data);
+}
+
+/* A lock changes only its own block: the page after the lower block takes
+ * the write. */
+void write_next_to_locked_boot_block(const Part& p) {
+    PageFlash chip(p.spec());
+    chip.lower_boot_block_locked = true;
+    check_write(chip, target(p, p.spec()), p.spec().boot_block_size, p.spec().page_size,
+                Expect().source(p.spec().cite_lockout));
+}
+
 void chip_id(const Part& p) {
     PageFlash chip(p.spec());
     check_chip_id(chip, target(p, p.spec()).then_read(), p.chip_id, Expect().source(p.id_cite));
@@ -136,6 +162,9 @@ void add_page_flash_tests() {
         add(OP_CHIP_ID, "wrong_id", wrong_chip_id);
         if (p.lock_cite) {
             add(OP_ERASE, "locked_boot_block", erase_with_locked_boot_block);
+            add_test(OP_WRITE, p.name, "locked_lower_block", [&p]() { write_into_locked_boot_block(p, false); });
+            add_test(OP_WRITE, p.name, "locked_upper_block", [&p]() { write_into_locked_boot_block(p, true); });
+            add(OP_WRITE, "next_to_locked_block", write_next_to_locked_boot_block);
             add_test(OP_LOCK_STATUS, p.name, "locked", [&p]() { lock_status(p, true); });
             add_test(OP_LOCK_STATUS, p.name, "not_locked", [&p]() { lock_status(p, false); });
         }

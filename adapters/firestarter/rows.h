@@ -68,6 +68,7 @@ enum Option : uint16_t {
     OPT_X25_3X = 1 << 4,          /* 25 pulses, overprogram 3X */
     OPT_X15_4X = 1 << 5,          /* 15 pulses, overprogram 4X, also at the limit */
     OPT_X20_1X = 1 << 6,          /* 20 pulses, overprogram 1X */
+    OPT_BOOT_BLOCKS = 1 << 7,     /* two boot blocks with a programming lockout */
 };
 
 /* The pin map of a row. */
@@ -222,9 +223,9 @@ struct Row {
  * catalog can_erase fact and without software data protection (AT28C16). */
 static const Row kRows[] = {
     {"AT29C256", P05_PAGE_FLASH, HOST_AT29C256, OPT_NONE, OPT_CAN_ERASE, 0, 0, 64, 0x1FDC},
-    {"AT29C010A", P05_PAGE_FLASH, HOST_AT29C010A, OPT_NONE, OPT_CAN_ERASE, 0, 0, 128, 0x1FD5},
-    {"W29C020C", P05_PAGE_FLASH, HOST_W29C020C, OPT_NONE, OPT_CAN_ERASE, 0, 0, 128, 0xDA45},
-    {"AT29C040A", P05_PAGE_FLASH, HOST_AT29C040A, OPT_NONE, OPT_CAN_ERASE, 0, 0, 256, 0x1FA4},
+    {"AT29C010A", P05_PAGE_FLASH, HOST_AT29C010A, OPT_BOOT_BLOCKS, OPT_CAN_ERASE | OPT_BOOT_BLOCKS, 0, 0, 128, 0x1FD5},
+    {"W29C020C", P05_PAGE_FLASH, HOST_W29C020C, OPT_BOOT_BLOCKS, OPT_CAN_ERASE | OPT_BOOT_BLOCKS, 0, 0, 128, 0xDA45},
+    {"AT29C040A", P05_PAGE_FLASH, HOST_AT29C040A, OPT_BOOT_BLOCKS, OPT_CAN_ERASE | OPT_BOOT_BLOCKS, 0, 0, 256, 0x1FA4},
     {"SST39SF010A", P06_NOR_FLASH, HOST_SST39SF010A, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0xBFB5},
     {"AM29F002BT", P06_NOR_FLASH, HOST_AM29F002BT, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0x01B0},
     {"SST39SF040", P06_NOR_FLASH, HOST_SST39SF040, OPT_CAN_ERASE, OPT_CAN_ERASE, 0, 0, 0, 0xBFB7},
