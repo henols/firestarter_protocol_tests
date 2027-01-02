@@ -39,6 +39,8 @@
 
 #pragma once
 
+#include <iterator>
+
 #include "../perf.h"
 
 namespace ds {
@@ -58,8 +60,6 @@ const PrimitiveCost kPrimitives[] = {
     {P_LATCH_WRITE, 0.33},
     {P_WATCHDOG, 2.19},
     {P_HOST_GONE, 1.03},
-    {P_DELAY_US, 0.0},
-    {P_DELAY_MS, 0.0},
 };
 
 const CallCost kCalls[] = {
@@ -125,11 +125,11 @@ const McuCosts kMcu = {"micropetal",
                        true,
                        "bench, dev-tools build: 1000-call loops and a whole 0x06 write, least-squares fit",
                        kPrimitives,
-                       sizeof kPrimitives / sizeof kPrimitives[0],
+                       std::size(kPrimitives),
                        kCalls,
-                       sizeof kCalls / sizeof kCalls[0],
+                       std::size(kCalls),
                        kBench,
-                       sizeof kBench / sizeof kBench[0]};
+                       std::size(kBench)};
 
 }  // namespace
 }  // namespace perf

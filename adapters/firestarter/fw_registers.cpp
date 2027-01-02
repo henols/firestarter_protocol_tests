@@ -6,3 +6,11 @@
  */
 
 #include "rurp_register_utils.h"
+
+/* The state of the shadow registers after a power-on. */
+void fw_registers_reset() {
+    lsb_address = 0;
+    msb_address = 0;
+    control_register = 0;
+    regulator_off_ms = 0;
+}

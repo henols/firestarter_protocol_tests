@@ -25,15 +25,13 @@ enum Primitive {
     P_DATA_WRITE,         /* rurp_write_data_buffer(): a byte on D0..D7 */
     P_DATA_OUTPUT,        /* rurp_set_data_output() */
     P_DATA_INPUT,         /* rurp_set_data_input() */
-    P_DATA_READ,          /* rurp_read_data_buffer(), without the 1 us of the socket */
+    P_DATA_READ,          /* rurp_read_data_buffer(), without the time of the socket */
     P_LATCH_ENABLE,       /* rurp_set_control_pin() on a latch-enable pin */
     P_CE,                 /* rurp_set_control_pin(CHIP_ENABLE) */
     P_OE,                 /* rurp_set_control_pin(OUTPUT_ENABLE) */
     P_LATCH_WRITE,        /* rurp_latch_write(): a whole latch write in board code */
     P_MICROS,             /* RURP_MICROS() */
     P_MILLIS,             /* RURP_MILLIS() */
-    P_DELAY_US,           /* the call of RURP_DELAY_US(), without the delay */
-    P_DELAY_MS,           /* the call of RURP_DELAY_MS(), without the delay */
     P_WATCHDOG,           /* rurp_watchdog_reset() */
     P_HOST_GONE,          /* rurp_serial_port_host_gone() */
     P_VOLTAGE,            /* rurp_read_voltage_mv(): an ADC measurement */
@@ -44,8 +42,6 @@ enum Primitive {
     P_COMMUNICATION_MODE, /* rurp_set_communication_mode(): the UART gets the data bus */
     P_COUNT
 };
-
-const char* primitive_name(Primitive p);
 
 struct PrimitiveCost {
     Primitive primitive;
@@ -98,12 +94,11 @@ enum Phase {
 
 void charge(Primitive p, uint32_t count = 1);
 
-/* An explicit wait of the firmware: a delay, or the 1 us of a data read. */
-void wait(uint64_t us);
-
 /* Before each test. */
 void reset_test();
 
+/* The explicit waits of a phase are the clock change less the charged
+ * costs: the delays of the firmware, and the time of the data reads. */
 void begin_command(const char* operation);
 void phase(Phase p);
 void end_command(uint32_t bytes, bool failed);
@@ -113,13 +108,19 @@ std::string statistics();
 
 #define PERF_CHARGE(p) ::ds::firestarter::perf::charge(::ds::firestarter::perf::p)
 #define PERF_CHARGE_N(p, n) ::ds::firestarter::perf::charge(::ds::firestarter::perf::p, (uint32_t)(n))
-#define PERF_WAIT(us) ::ds::firestarter::perf::wait(us)
+#define PERF_RESET() ::ds::firestarter::perf::reset_test()
+#define PERF_BEGIN(operation) ::ds::firestarter::perf::begin_command(operation)
+#define PERF_PHASE(p) ::ds::firestarter::perf::phase(::ds::firestarter::perf::p)
+#define PERF_END(bytes, failed) ::ds::firestarter::perf::end_command((uint32_t)(bytes), (failed))
 
 #else
 
 #define PERF_CHARGE(p) ((void)0)
 #define PERF_CHARGE_N(p, n) ((void)0)
-#define PERF_WAIT(us) ((void)0)
+#define PERF_RESET() ((void)0)
+#define PERF_BEGIN(operation) ((void)0)
+#define PERF_PHASE(p) ((void)0)
+#define PERF_END(bytes, failed) ((void)0)
 
 #endif
 

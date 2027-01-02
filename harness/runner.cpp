@@ -11,11 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "json.h"
+
 namespace ds {
 namespace {
 
-const char* const kOperationName[OP_COUNT] = {"read",        "write",    "erase",      "chip_id",
-                                              "lock_status", "sdp_lock", "sdp_unlock", "ram_test"};
+using ds::json;
 
 std::vector<TestCase>& tests() {
     static std::vector<TestCase> all;
@@ -33,26 +34,6 @@ Result g_result;
 
 Board* g_board = nullptr;
 
-std::string json(const std::string& s) {
-    std::string out = "\"";
-    for (const char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            default:
-                if ((unsigned char)c < 0x20) {
-                    char b[8];
-                    snprintf(b, sizeof b, "\\u%04x", (unsigned)c);
-                    out += b;
-                } else {
-                    out += c;
-                }
-        }
-    }
-    return out + "\"";
-}
-
 std::string json(const std::vector<Finding>& findings) {
     std::string out = "[";
     for (const Finding& f : findings) {
@@ -68,7 +49,7 @@ std::string json(const std::vector<Finding>& findings) {
 }
 
 std::string identity(const TestCase& t, const ChipSupport& support, const Board& board) {
-    return "\"protocol\":\"0x" + hex(support.protocol) + "\",\"operation\":\"" + kOperationName[t.op] +
+    return "\"protocol\":\"0x" + hex(support.protocol) + "\",\"operation\":\"" + operation_name(t.op) +
            "\",\"chip\":" + json(t.chip) + ",\"test\":" + json(t.name) + ",\"shield\":\"" + board.id() + "\"";
 }
 
@@ -148,10 +129,10 @@ void run(const TestCase& test, const ChipSupport& support, Board& board) {
     }
     const std::string statistics = programmer().statistics();
     printf("{\"event\":\"result\",%s,\"state\":\"%s\",\"reason\":%s,\"handler\":%s,\"failures\":%s,"
-           "\"limits\":%s,\"messages\":[%s],\"statistics\":%s}\n",
+           "\"limits\":%s,\"messages\":[%s]%s%s}\n",
            id.c_str(), state, json(g_result.unsupported).c_str(),
            json(support.handler).c_str(), json(g_result.failures).c_str(), json(g_result.limits).c_str(),
-           messages.c_str(), statistics.empty() ? "null" : statistics.c_str());
+           messages.c_str(), statistics.empty() ? "" : ",\"statistics\":", statistics.c_str());
     fflush(stdout);
 }
 
@@ -252,7 +233,7 @@ int main(int argc, char** argv) {
         for (const TestCase& t : tests()) {
             ChipSupport support;
             if (!programmer().supports(t.chip, &support) || (protocol >= 0 && support.protocol != protocol) ||
-                (!op.empty() && op != kOperationName[t.op]) ||
+                (!op.empty() && op != operation_name(t.op)) ||
                 (!chip.empty() && strcasecmp(chip.c_str(), t.chip.c_str()) != 0)) {
                 continue;
             }

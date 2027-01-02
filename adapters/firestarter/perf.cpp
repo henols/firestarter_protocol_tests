@@ -7,7 +7,8 @@
  *
  * The costs are fractions of a microsecond and the socket clock counts whole
  * microseconds. The costs therefore go into a nanosecond accumulator, and each
- * whole microsecond goes to the clock.
+ * whole microsecond goes to the clock. The explicit waits of a phase are the
+ * rest of its clock change.
  */
 
 #include "perf.h"
@@ -21,19 +22,14 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../../harness/json.h"
 #include "../../socket/socket.h"
 
-#if defined(PTEST_MCU_MICROPETAL)
-#include "mcu/micropetal.h"
-#elif defined(PTEST_MCU_LEONARDO)
-#include "mcu/leonardo.h"
-#elif defined(PTEST_MCU_UNO)
-#include "mcu/uno.h"
-#elif defined(PTEST_MCU_UNO328PB)
-#include "mcu/uno328pb.h"
-#else
-#error "a timed build needs PTEST_MCU_<board>"
+/* The cost table of the board: mcu/<board>.h, from CMakeLists.txt. */
+#ifndef PTEST_MCU_HEADER
+#error "a timed build needs PTEST_MCU_HEADER"
 #endif
+#include PTEST_MCU_HEADER
 
 /* A function that the symbol file names. Its address gives the load offset
  * of the program. */
@@ -47,10 +43,9 @@ namespace perf {
 namespace {
 
 const char* const kPrimitiveName[] = {
-    "data_write",  "data_output", "data_input", "data_read",  "latch_enable",    "ce",
-    "oe",          "latch_write", "micros",     "millis",     "delay_us_call",   "delay_ms_call",
-    "watchdog",    "host_gone",   "voltage",    "serial_write", "serial_byte",   "serial_read",
-    "programmer_mode", "communication_mode"};
+    "data_write", "data_output",  "data_input",  "data_read",       "latch_enable",      "ce",
+    "oe",         "latch_write",  "micros",      "millis",          "watchdog",          "host_gone",
+    "voltage",    "serial_write", "serial_byte", "serial_read",     "programmer_mode",   "communication_mode"};
 
 static_assert(sizeof kPrimitiveName / sizeof kPrimitiveName[0] == P_COUNT, "a name for each primitive");
 
@@ -74,33 +69,51 @@ struct Command {
     uint64_t primitives[P_COUNT] = {}; /* in the transfer phase */
 };
 
+/* A direct-mapped cache of the function index in front of the map: a few
+ * functions make nearly all the calls. */
+struct Slot {
+    void* fn = nullptr;
+    uint32_t index = 0;
+    int64_t cost_ns = kNoCost;
+};
+
+const size_t kSlots = 1024;
+
 struct State {
     bool symbols_loaded = false;
     std::vector<std::pair<uintptr_t, std::string>> symbols; /* run-time address, name; sorted */
     std::unordered_map<void*, uint32_t> index;
     std::vector<Function> functions;
+    Slot slots[kSlots];
     int64_t primitive_ns[P_COUNT];
     uint64_t pending_ns = 0;
+    uint64_t charged_ns = 0; /* all the costs, for the waits */
     bool active = false;
     Phase phase = PHASE_SETUP;
+    /* The clock, the charged costs and the accumulator at the start of the
+     * phase. */
+    uint64_t mark_us = 0;
+    uint64_t mark_charged_ns = 0;
+    uint64_t mark_pending_ns = 0;
     Command command;
     std::string done; /* the JSON of the ended commands of the test */
     std::string problem;
 };
 
-State& state() {
-    static State s;
-    static bool ready = false;
-    if (!ready) {
-        ready = true;
-        for (int i = 0; i < P_COUNT; i++) {
-            s.primitive_ns[i] = kNoCost;
-        }
-        const McuCosts& c = costs();
-        for (size_t i = 0; i < c.primitive_count; i++) {
-            s.primitive_ns[c.primitives[i].primitive] = ns_of(c.primitives[i].us);
-        }
+State make_state() {
+    State s;
+    for (int i = 0; i < P_COUNT; i++) {
+        s.primitive_ns[i] = kNoCost;
     }
+    const McuCosts& c = costs();
+    for (size_t i = 0; i < c.primitive_count; i++) {
+        s.primitive_ns[c.primitives[i].primitive] = ns_of(c.primitives[i].us);
+    }
+    return s;
+}
+
+State& state() {
+    static State s = make_state();
     return s;
 }
 
@@ -193,6 +206,7 @@ uint32_t function_index(State& s, void* fn) {
 
 void add(State& s, Kind kind, uint64_t ns) {
     s.command.ns[s.phase][kind] += ns;
+    s.charged_ns += ns;
     s.pending_ns += ns;
     if (s.pending_ns >= 1000) {
         elapse_us(s.pending_ns / 1000);
@@ -206,15 +220,14 @@ std::string number(double us) {
     return b;
 }
 
-std::string json_string(const std::string& text) {
-    std::string out = "\"";
-    for (const char c : text) {
-        if (c == '"' || c == '\\') {
-            out += '\\';
-        }
-        out += (unsigned char)c < 0x20 ? ' ' : c;
-    }
-    return out + "\"";
+/* The clock moved by the waits and by the costs that left the accumulator.
+ * The rest of the clock change since the mark is the waits of the phase. */
+void close_phase(State& s) {
+    const int64_t pushed_ns = (int64_t)(s.charged_ns - s.mark_charged_ns) - ((int64_t)s.pending_ns - (int64_t)s.mark_pending_ns);
+    s.command.ns[s.phase][K_WAIT] += (uint64_t)((int64_t)(now_us() - s.mark_us) * 1000 - pushed_ns);
+    s.mark_us = now_us();
+    s.mark_charged_ns = s.charged_ns;
+    s.mark_pending_ns = s.pending_ns;
 }
 
 /* [count, cost in us] or [count, null] when there is no table entry. */
@@ -223,10 +236,6 @@ std::string count_and_cost(uint64_t count, int64_t cost_ns) {
 }
 
 }  // namespace
-
-const char* primitive_name(Primitive p) {
-    return kPrimitiveName[p];
-}
 
 void charge(Primitive p, uint32_t count) {
     State& s = state();
@@ -238,13 +247,6 @@ void charge(Primitive p, uint32_t count) {
     }
     if (s.primitive_ns[p] != kNoCost) {
         add(s, K_PRIMITIVE, (uint64_t)s.primitive_ns[p] * count);
-    }
-}
-
-void wait(uint64_t us) {
-    State& s = state();
-    if (s.active) {
-        s.command.ns[s.phase][K_WAIT] += us * 1000;
     }
 }
 
@@ -261,11 +263,18 @@ void begin_command(const char* operation) {
     s.command.op = operation;
     s.command.calls.assign(s.functions.size(), 0);
     s.phase = PHASE_SETUP;
+    s.mark_us = now_us();
+    s.mark_charged_ns = s.charged_ns;
+    s.mark_pending_ns = s.pending_ns;
     s.active = true;
 }
 
 void phase(Phase p) {
-    state().phase = p;
+    State& s = state();
+    if (s.active) {
+        close_phase(s);
+    }
+    s.phase = p;
 }
 
 void end_command(uint32_t bytes, bool failed) {
@@ -273,10 +282,11 @@ void end_command(uint32_t bytes, bool failed) {
     if (!s.active) {
         return;
     }
+    close_phase(s);
     s.active = false;
     const Command& c = s.command;
     static const char* const kPhase[PHASE_COUNT] = {"setup", "transfer", "end"};
-    std::string out = "{\"op\":" + json_string(c.op) + ",\"bytes\":" + std::to_string(bytes) +
+    std::string out = "{\"op\":" + json(c.op) + ",\"bytes\":" + std::to_string(bytes) +
                       ",\"failed\":" + (failed ? "true" : "false");
     for (int p = 0; p < PHASE_COUNT; p++) {
         out += std::string(",\"") + kPhase[p] + "\":{\"wait\":" + number(c.ns[p][K_WAIT] / 1000.0) +
@@ -287,7 +297,7 @@ void end_command(uint32_t bytes, bool failed) {
     bool first = true;
     for (size_t i = 0; i < c.calls.size(); i++) {
         if (c.calls[i]) {
-            out += (first ? "" : ",") + json_string(s.functions[i].name) + ":" +
+            out += (first ? "" : ",") + json(s.functions[i].name) + ":" +
                    count_and_cost(c.calls[i], s.functions[i].cost_ns);
             first = false;
         }
@@ -296,7 +306,7 @@ void end_command(uint32_t bytes, bool failed) {
     first = true;
     for (int p = 0; p < P_COUNT; p++) {
         if (c.primitives[p]) {
-            out += (first ? "" : ",") + json_string(kPrimitiveName[p]) + ":" +
+            out += (first ? "" : ",") + json(kPrimitiveName[p]) + ":" +
                    count_and_cost(c.primitives[p], s.primitive_ns[p]);
             first = false;
         }
@@ -308,9 +318,9 @@ void end_command(uint32_t bytes, bool failed) {
 std::string statistics() {
     State& s = state();
     const McuCosts& c = costs();
-    return std::string("{\"mcu\":") + json_string(c.name) + ",\"cpu\":" + json_string(c.cpu) +
-           ",\"calibrated\":" + (c.calibrated ? "true" : "false") + ",\"source\":" + json_string(c.source) +
-           ",\"problem\":" + json_string(s.problem) + ",\"commands\":[" + s.done + "]}";
+    return std::string("{\"mcu\":") + json(c.name) + ",\"cpu\":" + json(c.cpu) +
+           ",\"calibrated\":" + (c.calibrated ? "true" : "false") + ",\"source\":" + json(c.source) +
+           ",\"problem\":" + json(s.problem) + ",\"commands\":[" + s.done + "]}";
 }
 
 const McuCosts& costs() {
@@ -331,15 +341,20 @@ void __cyg_profile_func_enter(void* fn, void* site) {
     if (!s.active) {
         return;
     }
-    const uint32_t i = function_index(s, fn);
+    Slot& slot = s.slots[((uintptr_t)fn >> 4) & (kSlots - 1)];
+    if (slot.fn != fn) {
+        slot.fn = fn;
+        slot.index = function_index(s, fn);
+        slot.cost_ns = s.functions[slot.index].cost_ns;
+    }
     if (s.phase == PHASE_TRANSFER) {
-        if (i >= s.command.calls.size()) {
+        if (slot.index >= s.command.calls.size()) {
             s.command.calls.resize(s.functions.size(), 0);
         }
-        s.command.calls[i]++;
+        s.command.calls[slot.index]++;
     }
-    if (s.functions[i].cost_ns != kNoCost) {
-        add(s, K_CALL, (uint64_t)s.functions[i].cost_ns);
+    if (slot.cost_ns != kNoCost) {
+        add(s, K_CALL, (uint64_t)slot.cost_ns);
     }
 }
 
