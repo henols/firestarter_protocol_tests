@@ -39,10 +39,10 @@ target_link_libraries(protocol_tests PRIVATE protocol_suite shields arduinofake)
 set_target_properties(protocol_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
 # ---- The timed builds: one for each MCU board (perf.h) ---------------------
-# Each one compiles the firmware with the options of the board that change
-# the code path or the waits (platformio.ini and rurp_platform.h of the
-# firmware), and adds the costs of the board (mcu/<board>.h) to the clock.
-set(MCU_BOARDS micropetal leonardo uno uno328pb)
+# Each board has a cost table mcu/<board>.h and the options of its firmware
+# build that change the code path or the waits (platformio.ini and
+# rurp_platform.h of the firmware). The boards with the same options share
+# one build of the firmware and the adapter.
 set(MCU_OPTIONS_micropetal DATA_BUFFER_SIZE=4096 RURP_STREAMED_READ=1 RURP_DEFAULT_READ_STROBE_US=1
   RURP_HAS_LATCH_WRITE=1)
 set(MCU_OPTIONS_leonardo DATA_BUFFER_SIZE=1536 RURP_STREAMED_READ=1)
@@ -55,33 +55,53 @@ set(PERF_INSTRUMENT -finstrument-functions)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   list(APPEND PERF_INSTRUMENT -finstrument-functions-exclude-file-list=arduinofake,/usr/)
 endif()
+set(PERF_FLAGS -w -include ${CMAKE_CURRENT_SOURCE_DIR}/mcu/options.h)
 
-foreach(MCU ${MCU_BOARDS})
-  string(TOUPPER ${MCU} MCU_UPPER)
-  set(MCU_DEFINITIONS ${FW_DEFINITIONS} ${MCU_OPTIONS_${MCU}} PTEST_PERF=1 PTEST_MCU_${MCU_UPPER}=1)
-  set(MCU_FLAGS -w -include ${CMAKE_CURRENT_SOURCE_DIR}/mcu/options.h)
+# A timed program of one board: the shared objects, the cost table of the
+# board, and the symbol file that perf.cpp reads the function names from.
+function(ptest_perf_program TARGET BOARD BUILD)
+  add_executable(${TARGET} ${ARGN} $<TARGET_OBJECTS:adapter_perf_${BUILD}> $<TARGET_OBJECTS:fw_perf_${BUILD}>
+    $<TARGET_OBJECTS:perf_${BOARD}>)
+  target_include_directories(${TARGET} PRIVATE ${FIRESTARTER_FW}/include)
+  target_compile_definitions(${TARGET} PRIVATE ${PERF_DEFINITIONS_${BUILD}})
+  target_compile_options(${TARGET} PRIVATE ${PERF_FLAGS})
+  target_link_libraries(${TARGET} PRIVATE shields arduinofake)
+  set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+  add_custom_command(TARGET ${TARGET} POST_BUILD
+    COMMAND sh -c "'${CMAKE_NM}' -C --defined-only '$<TARGET_FILE:${TARGET}>' > '$<TARGET_FILE:${TARGET}>.syms'"
+    VERBATIM)
+endfunction()
 
-  add_library(fw_perf_${MCU} OBJECT ${FW_SOURCES})
-  target_include_directories(fw_perf_${MCU} PRIVATE ${FIRESTARTER_FW}/include ${arduinofake_SOURCE_DIR}/src)
-  target_compile_definitions(fw_perf_${MCU} PRIVATE ${MCU_DEFINITIONS})
-  target_compile_options(fw_perf_${MCU} PRIVATE ${MCU_FLAGS} ${PERF_INSTRUMENT})
+file(GLOB MCU_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mcu/*.h)
+list(FILTER MCU_HEADERS EXCLUDE REGEX "/options\\.h$")
+foreach(HEADER ${MCU_HEADERS})
+  get_filename_component(MCU ${HEADER} NAME_WE)
+  if(NOT DEFINED MCU_OPTIONS_${MCU})
+    message(FATAL_ERROR "mcu/${MCU}.h has no MCU_OPTIONS_${MCU} in ${CMAKE_CURRENT_LIST_FILE}")
+  endif()
 
-  foreach(PROGRAM protocol_tests_perf perf_calibrate)
-    set(TARGET ${PROGRAM}_${MCU})
-    if(PROGRAM STREQUAL "perf_calibrate")
-      add_executable(${TARGET} calibrate.cpp firestarter.cpp perf.cpp $<TARGET_OBJECTS:fw_perf_${MCU}>)
-      target_link_libraries(${TARGET} PRIVATE shields arduinofake)
-    else()
-      add_executable(${TARGET} firestarter.cpp perf.cpp $<TARGET_OBJECTS:fw_perf_${MCU}>)
-      target_link_libraries(${TARGET} PRIVATE protocol_suite shields arduinofake)
-    endif()
-    target_include_directories(${TARGET} PRIVATE ${FIRESTARTER_FW}/include)
-    target_compile_definitions(${TARGET} PRIVATE ${MCU_DEFINITIONS})
-    target_compile_options(${TARGET} PRIVATE ${MCU_FLAGS})
-    set_target_properties(${TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-    # perf.cpp finds the names of the instrumented functions in this file.
-    add_custom_command(TARGET ${TARGET} POST_BUILD
-      COMMAND sh -c "'${CMAKE_NM}' -C --defined-only '$<TARGET_FILE:${TARGET}>' > '$<TARGET_FILE:${TARGET}>.syms'"
-      VERBATIM)
-  endforeach()
+  # The build of the firmware and the adapter with these options.
+  string(MAKE_C_IDENTIFIER "${MCU_OPTIONS_${MCU}}" OPTIONS_KEY)
+  if(NOT DEFINED PERF_BUILD_${OPTIONS_KEY})
+    set(PERF_BUILD_${OPTIONS_KEY} ${MCU})
+    set(PERF_DEFINITIONS_${MCU} ${FW_DEFINITIONS} ${MCU_OPTIONS_${MCU}} PTEST_PERF=1)
+    add_library(fw_perf_${MCU} OBJECT ${FW_SOURCES})
+    add_library(adapter_perf_${MCU} OBJECT firestarter.cpp)
+    foreach(LIBRARY fw_perf_${MCU} adapter_perf_${MCU})
+      target_include_directories(${LIBRARY} PRIVATE ${FIRESTARTER_FW}/include)
+      target_compile_definitions(${LIBRARY} PRIVATE ${PERF_DEFINITIONS_${MCU}})
+      target_compile_options(${LIBRARY} PRIVATE ${PERF_FLAGS})
+      target_link_libraries(${LIBRARY} PRIVATE arduinofake socket)
+    endforeach()
+    target_compile_options(fw_perf_${MCU} PRIVATE ${PERF_INSTRUMENT})
+  endif()
+  set(BUILD ${PERF_BUILD_${OPTIONS_KEY}})
+
+  add_library(perf_${MCU} OBJECT perf.cpp)
+  target_compile_definitions(perf_${MCU} PRIVATE PTEST_PERF=1 PTEST_MCU_HEADER="mcu/${MCU}.h")
+  target_link_libraries(perf_${MCU} PRIVATE socket)
+
+  ptest_perf_program(protocol_tests_perf_${MCU} ${MCU} ${BUILD})
+  target_link_libraries(protocol_tests_perf_${MCU} PRIVATE protocol_suite)
+  ptest_perf_program(perf_calibrate_${MCU} ${MCU} ${BUILD} calibrate.cpp)
 endforeach()

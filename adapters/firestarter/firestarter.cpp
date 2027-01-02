@@ -34,11 +34,8 @@ extern "C" {
 #include "perf.h"
 #include "rows.h"
 
-/* The shadow registers of the firmware (fw_registers.cpp). */
-extern uint8_t lsb_address;
-extern uint8_t msb_address;
-extern rurp_register_t control_register;
-extern uint32_t regulator_off_ms;
+/* Clears the shadow registers of the firmware (fw_registers.cpp). */
+void fw_registers_reset();
 
 /* The wire value of the flag. A firmware whose CF_FLAGS_MASK does not have
    0x1000 refuses a frame with this bit (MSG_ERR_BAD_COMMAND, reason FLAGS), so
@@ -112,10 +109,7 @@ ds::RurpBoard* g_shield = nullptr;
 /* The state that the firmware has after a power-on, on this shield. */
 void power_on() {
     g_config.hardware_revision = revision_of(g_shield->map().shield);
-    lsb_address = 0;
-    msb_address = 0;
-    control_register = 0;
-    regulator_off_ms = 0;
+    fw_registers_reset();
 }
 
 }  // namespace
@@ -137,10 +131,9 @@ void rurp_set_data_input() {
     g_shield->release_data();
 }
 
-/* The socket adds 1 us to the clock for each read. */
+/* The socket adds the time of a read to the clock. */
 uint8_t rurp_read_data_buffer() {
     PERF_CHARGE(P_DATA_READ);
-    PERF_WAIT(1);
     return ds::sample_data();
 }
 
@@ -226,16 +219,8 @@ struct SocketClock : FunctionFake {
         PERF_CHARGE(P_MICROS);
         return (unsigned long)ds::now_us();
     }
-    void delay(unsigned long ms) override {
-        PERF_CHARGE(P_DELAY_MS);
-        PERF_WAIT((uint64_t)ms * 1000ULL);
-        ds::elapse_us((uint64_t)ms * 1000ULL);
-    }
-    void delayMicroseconds(unsigned int us) override {
-        PERF_CHARGE(P_DELAY_US);
-        PERF_WAIT(us);
-        ds::elapse_us(us);
-    }
+    void delay(unsigned long ms) override { ds::elapse_us((uint64_t)ms * 1000ULL); }
+    void delayMicroseconds(unsigned int us) override { ds::elapse_us(us); }
 
     void init(void) override { m().init(); }
     void loop(void) override { m().loop(); }
@@ -344,9 +329,7 @@ void write_blocks(firestarter_handle_t* h, uint32_t start, const std::vector<uin
     if (h->firestarter_operation_init) {
         h->firestarter_operation_init(h);
     }
-#if PTEST_PERF
-    ds::firestarter::perf::phase(ds::firestarter::perf::PHASE_TRANSFER);
-#endif
+    PERF_PHASE(PHASE_TRANSFER);
     for (size_t at = 0; h->firestarter_operation_main && at < data.size() && !failed(); at += DATA_BUFFER_SIZE) {
         const size_t n = std::min<size_t>(data.size() - at, DATA_BUFFER_SIZE);
         h->address = start + (uint32_t)at;
@@ -354,9 +337,7 @@ void write_blocks(firestarter_handle_t* h, uint32_t start, const std::vector<uin
         memcpy(h->data_buffer, data.data() + at, n);
         h->firestarter_operation_main(h);
     }
-#if PTEST_PERF
-    ds::firestarter::perf::phase(ds::firestarter::perf::PHASE_END);
-#endif
+    PERF_PHASE(PHASE_END);
     if (!failed() && h->firestarter_operation_end) {
         h->firestarter_operation_end(h);
     }
@@ -426,9 +407,6 @@ public:
 #endif
 };
 
-const char* const kOperationName[OP_COUNT] = {"read",        "write",    "erase",      "chip_id",
-                                              "lock_status", "sdp_lock", "sdp_unlock", "ram_test"};
-
 /* The handle of a command, as the command decoder fills it from the frame
  * of the host. */
 void fill_handle(firestarter_handle_t* h, const Row* row, const Request& request) {
@@ -492,9 +470,7 @@ void Firestarter::reset(Board& board) {
         PERF_CHARGE(P_SERIAL_READ);
         return (int)"OK"[g_ack++ % 2];
     });
-#if PTEST_PERF
-    perf::reset_test();
-#endif
+    PERF_RESET();
 }
 
 Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& data) {
@@ -507,9 +483,7 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     fill_handle(h, row, request);
     g_shield->start_command(row->vpp_mv);
     g_serial.clear();
-#if PTEST_PERF
-    perf::begin_command(kOperationName[request.op]);
-#endif
+    PERF_BEGIN(operation_name(request.op));
 
     Outcome out;
     configure_memory(h);
@@ -519,9 +493,7 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
         } else {
             h->address = request.start;
             out.finished = false;
-#if PTEST_PERF
-            perf::phase(perf::PHASE_TRANSFER);
-#endif
+            PERF_PHASE(PHASE_TRANSFER);
             for (uint32_t pass = 0; pass < kMaxPasses && !out.finished; pass++) {
                 out.finished = dispatch(h);
             }
@@ -531,9 +503,7 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
     if (attached()) {
         attached()->finish(now_us());
     }
-#if PTEST_PERF
-    perf::phase(perf::PHASE_END);
-#endif
+    PERF_PHASE(PHASE_END);
     command_done();
 
     for (const Frame& f : frames()) {
@@ -546,13 +516,7 @@ Outcome Firestarter::run(const Request& request, const std::vector<uint8_t>& dat
             out.lock_decoded = f.params[1];
         }
     }
-#if PTEST_PERF
-    size_t bytes = request.op == OP_WRITE ? data.size() : 0;
-    for (const Frame& f : frames()) {
-        bytes += f.id == MSG_DATA_CHUNK ? f.params.size() : 0;
-    }
-    perf::end_command((uint32_t)bytes, out.failed);
-#endif
+    PERF_END((request.op == OP_WRITE ? data.size() : 0) + out.data.size(), out.failed);
     return out;
 }
 

@@ -31,6 +31,13 @@ enum Operation {
     OP_COUNT
 };
 
+/* The name of an operation on the command line and in the JSON lines. */
+inline const char* operation_name(Operation op) {
+    static const char* const kName[OP_COUNT] = {"read",        "write",    "erase",      "chip_id",
+                                                "lock_status", "sdp_lock", "sdp_unlock", "ram_test"};
+    return kName[op];
+}
+
 /* One command to the programmer. */
 struct Request {
     std::string chip;             /* the name in the chip table of the family (chips/) */
