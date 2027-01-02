@@ -255,10 +255,18 @@ struct Frame {
     std::vector<uint8_t> params;
 };
 
+/* The frames in the serial output. The firmware also sends text lines, such
+ * as the "DEBUG:" keep-alive line of an erase. Like the host, the parser finds
+ * each frame by its magic and skips the bytes between two frames. */
 std::vector<Frame> frames() {
+    static const uint8_t kMagic[4] = {0xAA, 0x55, 0xAA, 0x55};
     std::vector<Frame> out;
     size_t at = 0;
     while (at + 7 <= g_serial.size()) {
+        if (!std::equal(kMagic, kMagic + 4, g_serial.begin() + (long)at)) {
+            at++;
+            continue;
+        }
         const size_t length = ((size_t)g_serial[at + 4] << 8) | g_serial[at + 5];
         const size_t size = 4 + 2 + length + 1;
         if (length < 2 || at + size > g_serial.size()) {
